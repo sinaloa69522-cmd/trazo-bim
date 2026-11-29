@@ -574,6 +574,14 @@ dialog.docdlg[open]{display:flex}
 .sheet.editing .sheetnote.sh-edit{cursor:move;outline:1px dashed #2f6fed}
 .sheet.editing .sh-own{background:rgba(255,196,0,.18)}
 .sheet .shedit{position:absolute;z-index:10;padding:1px 3px;border:1.5px solid #2f6fed;border-radius:2px;background:#fff;color:#111;resize:both;box-shadow:0 2px 8px rgba(0,0,0,.2);line-height:1.25}
-@media print{.sheet .sh-own{background:none}.sheet .shedit{display:none}}
+.sheet .shlines{position:absolute;left:0;top:0;z-index:4;pointer-events:none;overflow:visible}
+.sheet .shlines.drawing{pointer-events:all;cursor:crosshair}
+.sheet .shlines .shl-hit{pointer-events:stroke;cursor:move}
+.sheet .shlines .shl-sel{stroke:#2f6fed;opacity:.35;pointer-events:none}
+.sheet .shlines .shl-h{fill:#fff;stroke:#2f6fed;stroke-width:.3;pointer-events:all;cursor:grab}
+.sheet .shlines .shl-ghost{opacity:.7;pointer-events:none}
+.sheet .shlines .shl-pt{fill:#2f6fed;pointer-events:none}
+.shdraw{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 6px;border:1px solid var(--line,#ddd);border-radius:6px}
+@media print{.sheet .sh-own{background:none}.sheet .shedit{display:none}.sheet .shl-sel,.sheet .shl-h,.sheet .shl-ghost,.sheet .shl-pt{display:none}}
 .sheet.editing .sheetside *,.sheet.editing .viewtitle *,.sheet.editing .pcover *,.sheet.editing .pgnotes *{cursor:text}
 .sheet.editing .sheetside td:hover,.sheet.editing .sheetside li:hover,.sheet.editing .cajetin div:hover,.sheet.editing .viewtitle span:hover,.sheet.editing h4:hover,.sheet.editing p:hover{background:rgba(47,111,237,.07)}
