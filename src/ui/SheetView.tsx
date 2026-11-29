@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { sheetEditCount, sheetKey } from "../core/sheetEdits";
-import { SheetEditLayer, useSheetText } from "./SheetEdit";
+import { LINE_COLORS, LINE_KINDS, LINE_STYLES, LINE_WIDTHS, sheetEditCount, sheetKey, type LineStyle } from "../core/sheetEdits";
+import { DRAW0, SheetEditLayer, useSheetText, type DrawState, type DrawTool } from "./SheetEdit";
 import { createPortal } from "react-dom";
 import { toCanvas } from "html-to-image";
 import { jpegPdf, type PdfPage } from "../core/pdf";
@@ -207,7 +207,7 @@ export function fitSide(side: HTMLElement) {
 }
 
 /** Una lámina A3 completa: dibujo, tablas y cajetín. */
-function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE, editing = false }: { ed: Editor; content: Content; level: number; scale: number; zoom?: number; set?: PermitEntry[]; os?: number; editing?: boolean }) {
+function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE, editing = false, draw, sel, setSel }: { ed: Editor; content: Content; level: number; scale: number; zoom?: number; set?: PermitEntry[]; os?: number; editing?: boolean; draw?: DrawState; sel?: string | null; setSel?: (id: string | null) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null), side = useRef<HTMLElement>(null), art = useRef<HTMLElement>(null);
   // textos cambiados a mano: antes de ajustar las tablas, porque cambian su tamaño
   const sKey = sheetKey(content, level);
@@ -379,7 +379,7 @@ function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE, edit
         </div>
       </aside>
       <div className="frame" />
-      <SheetEditLayer ed={ed} sheet={sKey} root={art} editing={editing} zoom={zoom} />
+      <SheetEditLayer ed={ed} sheet={sKey} root={art} editing={editing} zoom={zoom} size={sheetSize()} draw={draw} sel={sel} setSel={setSel} />
     </article>
   );
 }
@@ -506,6 +506,9 @@ export function SheetView({ ed }: { ed: Editor }) {
   const [printSet, setPrintSet] = useState(false);
   /** Edición a mano de los textos de la lámina */
   const [editing, setEditing] = useState(false);
+  /** Herramienta y tipo de línea para dibujar en la lámina, y la línea elegida */
+  const [draw, setDraw] = useState<DrawState>(DRAW0);
+  const [selLine, setSelLine] = useState<string | null>(null);
   /** PDF del juego completo en curso: láminas hechas de total */
   const [pdf, setPdf] = useState<{ done: number; total: number } | null>(null);
   const pdfHost = useRef<HTMLDivElement>(null);
@@ -612,7 +615,7 @@ export function SheetView({ ed }: { ed: Editor }) {
     let drag: { x: number; y: number; sl: number; st: number } | null = null;
     const down = (e: PointerEvent) => {
       if (e.pointerType !== "mouse" || (e.button !== 0 && e.button !== 1)) return;
-      if ((e.target as HTMLElement).closest("input,select,button,a")) return;
+      if ((e.target as HTMLElement).closest("input,select,button,a,.shlines.drawing,.shl-hit,.shl-h,.sheetnote.sh-edit")) return;
       if (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) return;
       drag = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop };
       el.setPointerCapture(e.pointerId); el.classList.add("panning"); e.preventDefault();
@@ -648,6 +651,19 @@ export function SheetView({ ed }: { ed: Editor }) {
   // todas las láminas del juego, numeradas, para el navegador y la vista «Todas»
   const entries = (permits ?? sheetSet(ed)).map((x) => ({ ...x, no: sheetNumber(nLv, x.content, x.level, permits), label: en ? entryTitle(ed, x.content, x.level) : (x as PermitEntry).title ?? entryTitle(ed, x.content, x.level) }));
   const curLevel = levelFor(content);
+  // la línea elegida toma los cambios de tipo, grosor y color; sin elegida, son los de la próxima línea
+  const selObj = selLine ? ed.project.info.sheetEdits?.lines?.[sheetKey(content, curLevel)]?.find((l) => l.id === selLine) ?? null : null;
+  const setLine = (patch: Partial<DrawState> & { style?: LineStyle }) => {
+    setDraw({ ...draw, ...patch });
+    if (selObj) ed.setSheetLine(sheetKey(content, curLevel), selObj.id, patch);
+  };
+  const lineCtl = (k: "style" | "w" | "color", label: string, opts: [string, string][]) => (
+    <label>{label}
+      <select value={String(selObj?.[k] ?? draw[k])} onChange={(e) => setLine({ [k]: k === "w" ? Number(e.target.value) : e.target.value })}>
+        {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+    </label>
+  );
   const cur = entries.findIndex((x) => x.content === content && x.level === curLevel);
   const go = (i: number) => {
     const x = entries[i];
@@ -684,6 +700,20 @@ export function SheetView({ ed }: { ed: Editor }) {
         {editing && <>
           <button className="btn" onClick={() => ed.setSheetNote(sheetKey(content, curLevel), `n${Date.now().toString(36)}`, { x: planBox().x + planBox().w / 2 - 15, y: planBox().y + 12, text: "Texto nuevo", size: 10 })}
             title="Pone un texto en la lámina; arrástralo a su lugar y haz clic para escribirlo">Agregar texto</button>
+          <span className="shdraw" role="group" aria-label="Dibujar líneas">
+            <label>Dibujar
+              <select value={draw.tool} onChange={(e) => { setDraw({ ...draw, tool: e.target.value as DrawTool }); setSelLine(null); }}
+                title="Recta y rectángulo: dos clics o arrastra. Polilínea y curva: clic en cada punto, doble clic o Enter para terminar. Arco: inicio, un punto del arco y final. Círculo: centro y borde. Shift: ángulos de 15°. Esc cancela">
+                <option value="sel">Seleccionar / mover</option>
+                {Object.entries(LINE_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {lineCtl("style", "Tipo", Object.entries(LINE_STYLES))}
+            {lineCtl("w", "Grosor", LINE_WIDTHS.map((w) => [String(w), `${w} mm`]))}
+            {lineCtl("color", "Color", Object.entries(LINE_COLORS))}
+            <label className="chk" title="Flecha al final de la línea"><input type="checkbox" checked={selObj?.arrow ?? draw.arrow} onChange={(e) => setLine({ arrow: e.currentTarget.checked })} /> Flecha</label>
+            {selObj && <button className="btn" onClick={() => { ed.setSheetLine(sheetKey(content, curLevel), selObj.id, null); setSelLine(null); }} title="Borra la línea elegida (Supr)">Borrar línea</button>}
+          </span>
           {sheetEditCount(ed.project.info.sheetEdits, sheetKey(content, curLevel)) > 0 && <button className="btn" onClick={() => ed.resetSheet(sheetKey(content, curLevel))}
             title="Quita los cambios a mano de esta lámina">Restablecer lámina ({sheetEditCount(ed.project.info.sheetEdits, sheetKey(content, curLevel))})</button>}
         </>}
@@ -757,7 +787,7 @@ export function SheetView({ ed }: { ed: Editor }) {
               </div>
             )) : (
               <div className="sheetfit" style={{ width: `${sheetSize().w * PX_MM * zoom}px`, height: `${sheetSize().h * PX_MM * zoom}px` }}>
-                <Sheet ed={ed} content={content} level={curLevel} scale={scale} zoom={zoom} set={permits} editing={editing} />
+                <Sheet ed={ed} content={content} level={curLevel} scale={scale} zoom={zoom} set={permits} editing={editing} draw={draw} sel={selLine} setSel={setSelLine} />
               </div>
             )}
           </div>

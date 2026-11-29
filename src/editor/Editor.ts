@@ -1,5 +1,5 @@
 import type { MemberKind } from "../core/framing";
-import { clearSheet, withNote, withText, type SheetNote } from "../core/sheetEdits";
+import { clearSheet, withLine, withNote, withText, type SheetLine, type SheetNote } from "../core/sheetEdits";
 import { deckGeom, deckType, fitDecks } from "../core/decks";
 import { bounds, sheetBounds, dimOffset, dir, distSeg, dimGeom, fits, loc, onSlab, pointInPolygon, polygonArea, roofGeom, textBox, type Pt } from "../core/geometry";
 import { IDEAL_TREAD, POST_R, shortTread, sizedByTread, stairGeom, stairLabel, stairLenFor, stairSteps, stairTypeName } from "../core/stairs";
@@ -349,6 +349,7 @@ export class Editor {
   /** Textos de las láminas cambiados a mano (sheetEdits.ts). */
   setSheetText(sheet: string, key: string, value: string | null) { this.setInfo({ sheetEdits: withText(this.project.info.sheetEdits, sheet, key, value) }); }
   setSheetNote(sheet: string, id: string, patch: Partial<SheetNote> | null) { this.setInfo({ sheetEdits: withNote(this.project.info.sheetEdits, sheet, id, patch) }); }
+  setSheetLine(sheet: string, id: string, patch: Partial<SheetLine> | null) { this.setInfo({ sheetEdits: withLine(this.project.info.sheetEdits, sheet, id, patch) }); }
   resetSheet(sheet: string) { this.setInfo({ sheetEdits: clearSheet(this.project.info.sheetEdits, sheet) }); this.log("Lámina restablecida: vuelve a los textos calculados del proyecto."); }
   setInfo(patch: Partial<ProjectInfo>) { this.edit(() => { this.project.info = { ...this.project.info, ...patch }; }); }
   /** Ubicación del predio del croquis de localización; null la quita. */

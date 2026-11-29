@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeProject, sampleProject } from "../model";
-import { cleanSheetEdits, clearSheet, sheetEditCount, withNote, withText } from "../sheetEdits";
+import { cleanSheetEdits, clearSheet, dashOf, linePath, sheetEditCount, withLine, withNote, withText } from "../sheetEdits";
 
 describe("láminas editables", () => {
   it("reemplaza y restituye textos por lámina", () => {
@@ -23,5 +23,27 @@ describe("láminas editables", () => {
     const q = normalizeProject(JSON.parse(JSON.stringify(p)));
     expect(q.info.sheetEdits).toEqual({ text: { "plan:0": { "x#0": "y" } }, notes: { "plan:0": [{ id: "n", x: 1, y: 2, text: "hola", size: 9 }] } });
     expect(cleanSheetEdits({})).toBeUndefined();
+  });
+  it("dibuja líneas de todo tipo y las limpia al cargar", () => {
+    let e = withLine(undefined, "fach:0", "a", { kind: "line", pts: [[10, 10], [50, 10]], style: "dashed", w: 0.35 });
+    e = withLine(e, "fach:0", "b", { kind: "curve", pts: [[0, 0], [10, 5], [20, 0]], style: "dotted" });
+    e = withLine(e, "fach:0", "c", { kind: "arc", pts: [[0, 0], [10, 10], [20, 0]] });
+    expect(sheetEditCount(e, "fach:0")).toBe(3);
+    expect(linePath(e!.lines!["fach:0"][1])).toMatch(/^M0 0C/);
+    expect(dashOf("solid", 0.25)).toBeUndefined();
+    expect(dashOf("dashed", 0.7)).toBe("6 3");
+    // sin puntos suficientes o con tipo desconocido no se guarda
+    expect(withLine(undefined, "x", "z", { kind: "arc", pts: [[0, 0], [1, 1]] })).toBeUndefined();
+    expect(cleanSheetEdits({ lines: { x: [{ kind: "nube", pts: [[0, 0], [1, 1]] } as never] } })).toBeUndefined();
+    e = withLine(e, "fach:0", "a", { style: "dashdot", color: "#c62828" });
+    expect(e!.lines!["fach:0"][0]).toMatchObject({ style: "dashdot", color: "#c62828", w: 0.35 });
+    expect(clearSheet(e, "fach:0")).toBeUndefined();
+  });
+  it("el arco pasa por su punto de en medio", () => {
+    // semicírculo de radio 10 hacia abajo (y crece hacia abajo en la hoja) y hacia arriba
+    expect(linePath({ kind: "arc", pts: [[0, 0], [10, 10], [20, 0]] })).toBe("M0 0A10 10 0 0 0 20 0");
+    expect(linePath({ kind: "arc", pts: [[0, 0], [10, -10], [20, 0]] })).toBe("M0 0A10 10 0 0 1 20 0");
+    // tres cuartos de círculo: arco mayor
+    expect(linePath({ kind: "arc", pts: [[10, 0], [0, 10], [20, 10]] })).toMatch(/ 0 1 [01] 20 10$/);
   });
 });
