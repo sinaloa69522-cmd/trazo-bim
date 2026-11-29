@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { sheetEditCount, sheetKey } from "../core/sheetEdits";
+import { SheetEditLayer, useSheetText } from "./SheetEdit";
 import { createPortal } from "react-dom";
 import { toCanvas } from "html-to-image";
 import { jpegPdf, type PdfPage } from "../core/pdf";
@@ -205,8 +207,11 @@ export function fitSide(side: HTMLElement) {
 }
 
 /** Una lámina A3 completa: dibujo, tablas y cajetín. */
-function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE }: { ed: Editor; content: Content; level: number; scale: number; zoom?: number; set?: PermitEntry[]; os?: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null), side = useRef<HTMLElement>(null);
+function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE, editing = false }: { ed: Editor; content: Content; level: number; scale: number; zoom?: number; set?: PermitEntry[]; os?: number; editing?: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null), side = useRef<HTMLElement>(null), art = useRef<HTMLElement>(null);
+  // textos cambiados a mano: antes de ajustar las tablas, porque cambian su tamaño
+  const sKey = sheetKey(content, level);
+  useSheetText(art, ed.project.info.sheetEdits?.text?.[sKey], editing);
   // las tablas de la columna derecha se achican lo necesario para que quepan completas
   useLayoutEffect(() => {
     const el = side.current;
@@ -295,7 +300,7 @@ function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE }: { 
   });
 
   return (
-    <article className="sheet" style={{ transform: `scale(${zoom})`, width: `${sheetSize().w}mm`, height: `${sheetSize().h}mm` }} aria-label={`Lámina ${sheetNo}`}>
+    <article ref={art} className={`sheet${editing ? " editing" : ""}`} style={{ transform: `scale(${zoom})`, width: `${sheetSize().w}mm`, height: `${sheetSize().h}mm` }} aria-label={`Lámina ${sheetNo}`}>
       <canvas ref={canvas} className="sheetplan" style={{ left: `${planBox().x}mm`, top: `${planBox().y}mm`, width: `${planBox().w}mm`, height: `${planBox().h}mm` }} />
       {content === "cover" && <CoverBody ed={ed} box={planBox()} />}
       {content === "notes" && <NotesBody box={planBox()} />}
@@ -374,6 +379,7 @@ function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE }: { 
         </div>
       </aside>
       <div className="frame" />
+      <SheetEditLayer ed={ed} sheet={sKey} root={art} editing={editing} zoom={zoom} />
     </article>
   );
 }
@@ -498,6 +504,8 @@ export function SheetView({ ed }: { ed: Editor }) {
   const [revOpen, setRevOpen] = useState(false);
   const [offOpen, setOffOpen] = useState(false);
   const [printSet, setPrintSet] = useState(false);
+  /** Edición a mano de los textos de la lámina */
+  const [editing, setEditing] = useState(false);
   /** PDF del juego completo en curso: láminas hechas de total */
   const [pdf, setPdf] = useState<{ done: number; total: number } | null>(null);
   const pdfHost = useRef<HTMLDivElement>(null);
@@ -671,6 +679,14 @@ export function SheetView({ ed }: { ed: Editor }) {
         <button className={`btn${officeOf(ed.project) ? "" : " primary"}`} aria-expanded={offOpen} onClick={() => { setOffOpen(!offOpen); setRevOpen(false); setSiteOpen(false); }}
           title="Logo, nombre del despacho, responsable con cédula profesional y firma para el cajetín de todas las láminas">Despacho</button>
         {offOpen && <OfficeEditor ed={ed} onClose={() => setOffOpen(false)} />}
+        <button className={`btn${editing ? " primary" : ""}`} aria-pressed={editing} onClick={() => { setEditing(!editing); setAll(false); }}
+          title="Haz clic en cualquier texto de la lámina para cambiarlo, o agrega textos libres y muévelos. Se guarda con el proyecto">{editing ? "Terminar edición" : "Editar lámina"}</button>
+        {editing && <>
+          <button className="btn" onClick={() => ed.setSheetNote(sheetKey(content, curLevel), `n${Date.now().toString(36)}`, { x: planBox().x + planBox().w / 2 - 15, y: planBox().y + 12, text: "Texto nuevo", size: 10 })}
+            title="Pone un texto en la lámina; arrástralo a su lugar y haz clic para escribirlo">Agregar texto</button>
+          {sheetEditCount(ed.project.info.sheetEdits, sheetKey(content, curLevel)) > 0 && <button className="btn" onClick={() => ed.resetSheet(sheetKey(content, curLevel))}
+            title="Quita los cambios a mano de esta lámina">Restablecer lámina ({sheetEditCount(ed.project.info.sheetEdits, sheetKey(content, curLevel))})</button>}
+        </>}
         <label className="chk" title="Personas, árboles y autos a escala en fachadas, cortes, alzados y portada">
           <input type="checkbox" checked={ed.project.entourage !== false} onChange={(e) => ed.setEntourage(e.currentTarget.checked)} /> Personas, árboles y autos
         </label>
@@ -741,7 +757,7 @@ export function SheetView({ ed }: { ed: Editor }) {
               </div>
             )) : (
               <div className="sheetfit" style={{ width: `${sheetSize().w * PX_MM * zoom}px`, height: `${sheetSize().h * PX_MM * zoom}px` }}>
-                <Sheet ed={ed} content={content} level={curLevel} scale={scale} zoom={zoom} set={permits} />
+                <Sheet ed={ed} content={content} level={curLevel} scale={scale} zoom={zoom} set={permits} editing={editing} />
               </div>
             )}
           </div>

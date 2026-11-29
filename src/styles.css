@@ -567,3 +567,13 @@ dialog.docdlg[open]{display:flex}
 .offed .of-prev{width:150px;height:48px;border:1px dashed var(--line);border-radius:4px;display:grid;place-items:center;background:#fff;overflow:hidden}
 .offed .of-prev img{max-width:100%;max-height:100%;object-fit:contain}
 .offed .of-prev small{color:#888;font-size:10px;text-align:center;padding:2px 4px;line-height:1.2}
+/* edición a mano de las láminas */
+.sheet .sheetnote{position:absolute;white-space:pre;line-height:1.25;color:#111;font-family:var(--f-body);z-index:3}
+
+
+.sheet.editing .sheetnote.sh-edit{cursor:move;outline:1px dashed #2f6fed}
+.sheet.editing .sh-own{background:rgba(255,196,0,.18)}
+.sheet .shedit{position:absolute;z-index:10;padding:1px 3px;border:1.5px solid #2f6fed;border-radius:2px;background:#fff;color:#111;resize:both;box-shadow:0 2px 8px rgba(0,0,0,.2);line-height:1.25}
+@media print{.sheet .sh-own{background:none}.sheet .shedit{display:none}}
+.sheet.editing .sheetside *,.sheet.editing .viewtitle *,.sheet.editing .pcover *,.sheet.editing .pgnotes *{cursor:text}
+.sheet.editing .sheetside td:hover,.sheet.editing .sheetside li:hover,.sheet.editing .cajetin div:hover,.sheet.editing .viewtitle span:hover,.sheet.editing h4:hover,.sheet.editing p:hover{background:rgba(47,111,237,.07)}
