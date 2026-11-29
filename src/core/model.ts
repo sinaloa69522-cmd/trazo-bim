@@ -1,5 +1,6 @@
 // Modelo del proyecto. Coordenadas en metros; el eje Y crece hacia abajo en planta.
 
+import { cleanSheetEdits, type SheetEdits } from "./sheetEdits";
 import type { Site } from "./site";
 import type { Terrain } from "./terrain";
 import type { UnitSystem } from "./units";
@@ -352,6 +353,8 @@ export interface ProjectInfo {
   revisions?: Revision[];
   /** Datos del despacho para el cajetín (office.ts); sin valor se usan los guardados en este navegador */
   office?: Office;
+  /** Textos cambiados a mano y textos libres en las láminas (sheetEdits.ts) */
+  sheetEdits?: SheetEdits;
 }
 
 /** Despacho y responsable que firman las láminas. Logo y firma: imágenes PNG en data URL, pequeñas. */
@@ -474,6 +477,7 @@ export function normalizeProject(raw: unknown): Project {
     if (o && typeof o === "object") info.office = { name: str(o.name), responsible: str(o.responsible), license: str(o.license), dro: str(o.dro) || undefined, contact: str(o.contact) || undefined, logo: img(o.logo), sign: img(o.sign) };
     else delete info.office;
   }
+  if (info.sheetEdits !== undefined) { const se = cleanSheetEdits(info.sheetEdits); if (se) info.sheetEdits = se; else delete info.sheetEdits; }
   if (info.revisions !== undefined) {
     const rv = Array.isArray(info.revisions) ? info.revisions.filter((x) => x && typeof x === "object").map((x) => ({ no: String(x.no ?? ""), date: String(x.date ?? ""), desc: String(x.desc ?? "") })) : [];
     if (rv.length) info.revisions = rv; else delete info.revisions;
