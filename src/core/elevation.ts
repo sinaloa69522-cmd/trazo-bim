@@ -2,7 +2,8 @@ import { imperial } from "./units";
 import { furnitureSolids, furnitureToPlan } from "./furniture";
 import { dir, endExt, loc, parapet, roofAlongX, roofGeom, type Pt } from "./geometry";
 import { dormerGeom } from "./dormers";
-import { foundation, foundationType, gradeLevel } from "./foundation";
+import { foundation, foundationType, gradeLevel, rimBottom } from "./foundation";
+import { isExterior } from "./permit";
 import { stairGeom } from "./stairs";
 import { topAt, wallTop } from "./roofClip";
 import { wallMaterial, wallType, type Hatch } from "./wallTypes";
@@ -221,9 +222,11 @@ function project(p: Project, fr: Frame): Elevation {
         const mid = clipTop ? tp.filter((q) => q.s > s0 + 1e-6 && q.s < s1 - 1e-6).reverse().map((q) => ({ ...loc(w, q.s, n), z: e + q.h })) : [];
         face([{ ...p0, z: z0 }, { ...p1, z: z0 }, { ...p1, z: clipTop ? e + hAt(s1) : z1 }, ...mid, { ...p0, z: clipTop ? e + hAt(s0) : z1 }], kind, nudge, kind === "wall" ? (ext ? (Math.sign(n) === out ? ext : undefined) : mat) : undefined, op);
       };
-      side(-h, "wall", a, b, e, e + H); side(h, "wall", a, b, e, e + H);
+      // en la planta baja sobre piso de madera, los muros exteriores bajan hasta el muro de cimentación
+      const rb = lv === p.levels[0] ? rimBottom(p) : null, z0w = rb !== null && isExterior(w, 0, lv.walls) ? rb : e;
+      side(-h, "wall", a, b, z0w, e + H); side(h, "wall", a, b, z0w, e + H);
       // los testeros solo se ven si el extremo está libre; si acomete a otro muro quedan dentro de él
-      const end = (s: number) => { const p0 = loc(w, s, -h), p1 = loc(w, s, h); face([{ ...p0, z: e }, { ...p1, z: e }, { ...p1, z: e + hAt(s) }, { ...p0, z: e + hAt(s) }], "wall", 0, ext || mat); };
+      const end = (s: number) => { const p0 = loc(w, s, -h), p1 = loc(w, s, h); face([{ ...p0, z: z0w }, { ...p1, z: z0w }, { ...p1, z: e + hAt(s) }, { ...p0, z: e + hAt(s) }], "wall", 0, ext || mat); };
       if (!e0) end(0);
       if (!e1) end(L);
       const ops = lv.openings.filter((x) => x.wallId === w.id);
@@ -253,8 +256,8 @@ function project(p: Project, fr: Frame): Elevation {
           return Math.abs(((o.x2 - o.x1) * uy - (o.y2 - o.y1) * ux) / ol) < 0.05;
         });
         if (tr.corner && tr.cornerW) {
-          if (!straight(w.x1, w.y1)) strip(a, a + tr.cornerW, e, e + Math.min(hAt(a), hAt(a + tr.cornerW)), tr.corner);
-          if (!straight(w.x2, w.y2)) strip(b - tr.cornerW, b, e, e + Math.min(hAt(b), hAt(b - tr.cornerW)), tr.corner);
+          if (!straight(w.x1, w.y1)) strip(a, a + tr.cornerW, z0w, e + Math.min(hAt(a), hAt(a + tr.cornerW)), tr.corner);
+          if (!straight(w.x2, w.y2)) strip(b - tr.cornerW, b, z0w, e + Math.min(hAt(b), hAt(b - tr.cornerW)), tr.corner);
         }
         const cw = tr.casingW;
         if (tr.casing && cw) for (const o of ops) {
