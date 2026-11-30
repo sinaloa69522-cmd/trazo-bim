@@ -4,6 +4,7 @@ import { dir, endExt, loc, parapet, roofAlongX, roofGeom, type Pt } from "./geom
 import { dormerGeom } from "./dormers";
 import { foundation, foundationType, gradeLevel } from "./foundation";
 import { stairGeom } from "./stairs";
+import { topAt, wallTop } from "./roofClip";
 import { wallMaterial, wallType, type Hatch } from "./wallTypes";
 import { eaveBoxName, fasciaOf, finishName, gableWall, gutterName, outward, roofFinish, roofTag, soffitOf, trimName, wallFinish, wallTrims, type Finish } from "./finishes";
 import type { OpeningKind, Project, Roof, Section } from "./model";
@@ -213,13 +214,16 @@ function project(p: Project, fr: Frame): Elevation {
       const wt = wallType(w.type), mat = { hatch: wt.hatch, name: wallMaterial(wt) };
       // el revestimiento va por la cara exterior; la interior, sin trama (es el acabado de dentro)
       const fin = wallFinish(w), out = fin ? outward(lv.walls, w) : 0, ext = fin && { hatch: "solid" as const, name: finishName(fin), finish: fin };
+      // coronación recortada por la cubierta que tiene encima (null si el muro queda entero debajo)
+      const tp = wallTop(lv, w, a, b), hAt = (s: number) => topAt(tp, s, H);
       const side = (n: number, kind: FaceKind, s0: number, s1: number, z0: number, z1: number, nudge = 0, op?: EFace["op"]) => {
-        const p0 = loc(w, s0, n), p1 = loc(w, s1, n);
-        face([{ ...p0, z: z0 }, { ...p1, z: z0 }, { ...p1, z: z1 }, { ...p0, z: z1 }], kind, nudge, kind === "wall" ? (ext ? (Math.sign(n) === out ? ext : undefined) : mat) : undefined, op);
+        const p0 = loc(w, s0, n), p1 = loc(w, s1, n), clipTop = kind === "wall" && tp;
+        const mid = clipTop ? tp.filter((q) => q.s > s0 + 1e-6 && q.s < s1 - 1e-6).reverse().map((q) => ({ ...loc(w, q.s, n), z: e + q.h })) : [];
+        face([{ ...p0, z: z0 }, { ...p1, z: z0 }, { ...p1, z: clipTop ? e + hAt(s1) : z1 }, ...mid, { ...p0, z: clipTop ? e + hAt(s0) : z1 }], kind, nudge, kind === "wall" ? (ext ? (Math.sign(n) === out ? ext : undefined) : mat) : undefined, op);
       };
       side(-h, "wall", a, b, e, e + H); side(h, "wall", a, b, e, e + H);
       // los testeros solo se ven si el extremo está libre; si acomete a otro muro quedan dentro de él
-      const end = (s: number) => { const p0 = loc(w, s, -h), p1 = loc(w, s, h); face([{ ...p0, z: e }, { ...p1, z: e }, { ...p1, z: e + H }, { ...p0, z: e + H }], "wall", 0, ext || mat); };
+      const end = (s: number) => { const p0 = loc(w, s, -h), p1 = loc(w, s, h); face([{ ...p0, z: e }, { ...p1, z: e }, { ...p1, z: e + hAt(s) }, { ...p0, z: e + hAt(s) }], "wall", 0, ext || mat); };
       if (!e0) end(0);
       if (!e1) end(L);
       const ops = lv.openings.filter((x) => x.wallId === w.id);
@@ -240,7 +244,7 @@ function project(p: Project, fr: Frame): Elevation {
           const p0 = loc(w, s0, n), p1 = loc(w, s1, n);
           face([{ ...p0, z: z0 }, { ...p1, z: z0 }, { ...p1, z: z1 }, { ...p0, z: z1 }], "trim", 0, name ? { hatch: "solid", name } : undefined);
         };
-        if (tr.frieze) strip(a, b, e + H - 0.14, e + H, tr.frieze);
+        if (tr.frieze && !tp) strip(a, b, e + H - 0.14, e + H, tr.frieze);
         // esquinero en cada extremo, salvo donde el muro sigue en línea recta con otro revestido
         const straight = (px: number, py: number) => lv.walls.some((o) => {
           if (o === w || !wallFinish(o)) return false;
@@ -249,8 +253,8 @@ function project(p: Project, fr: Frame): Elevation {
           return Math.abs(((o.x2 - o.x1) * uy - (o.y2 - o.y1) * ux) / ol) < 0.05;
         });
         if (tr.corner && tr.cornerW) {
-          if (!straight(w.x1, w.y1)) strip(a, a + tr.cornerW, e, e + H, tr.corner);
-          if (!straight(w.x2, w.y2)) strip(b - tr.cornerW, b, e, e + H, tr.corner);
+          if (!straight(w.x1, w.y1)) strip(a, a + tr.cornerW, e, e + Math.min(hAt(a), hAt(a + tr.cornerW)), tr.corner);
+          if (!straight(w.x2, w.y2)) strip(b - tr.cornerW, b, e, e + Math.min(hAt(b), hAt(b - tr.cornerW)), tr.corner);
         }
         const cw = tr.casingW;
         if (tr.casing && cw) for (const o of ops) {
@@ -267,9 +271,9 @@ function project(p: Project, fr: Frame): Elevation {
         const um = (ua + ub) / 2, m = { x: fr.o.x + fr.r.x * um, y: fr.o.y + fr.r.y * um };
         const s = (m.x - w.x1) * ux + (m.y - w.y1) * uy;
         const o = ops.find((x) => Math.abs(s - x.t * L) < x.width / 2);
-        if (!o) { rect(ua, ub, e, e + H); continue; }
+        if (!o) { rect(ua, ub, e, e + hAt(s)); continue; }
         const top = Math.min(H, o.sill + o.height);
-        rect(ua, ub, e, e + o.sill); rect(ua, ub, e + top, e + H);
+        rect(ua, ub, e, e + o.sill); rect(ua, ub, e + top, e + hAt(s));
         if (o.kind === "window") rect(ua, ub, e + o.sill, e + top, "glass");
       }
     }
