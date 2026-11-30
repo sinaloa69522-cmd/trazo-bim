@@ -5,7 +5,7 @@ import { elevationLines } from "../core/openingStyles";
 import { pitchText } from "../core/finishes";
 
 const FILL: Record<FaceKind, string> = {
-  wall: "#ffffff", glass: "#dfe8ee", door: "#efe7dc", roof: "#e6e6e6", slab: "#d4d4d4", stair: "#ece8e0", furn: "#f4f4f4", cut: "#2b2b2b",
+  wall: "#ffffff", glass: "#dfe8ee", door: "#efe7dc", roof: "#e6e6e6", slab: "#d4d4d4", stair: "#ece8e0", furn: "#f4f4f4", cut: "#2b2b2b", trim: "#ffffff",
 };
 const MONO = "'IBM Plex Mono', ui-monospace, monospace";
 
@@ -39,7 +39,7 @@ export function drawElevation(ctx: CanvasRenderingContext2D, el: Elevation, ox: 
       f.pts.forEach((q, i) => (i ? ctx.lineTo(X(q.u), Y(q.z)) : ctx.moveTo(X(q.u), Y(q.z))));
       ctx.closePath();
     }
-    ctx.strokeStyle = f.kind === "cut" ? FILL.cut : "#1a1a1a"; ctx.lineWidth = f.cut ? 0.9 : f.kind === "glass" || f.kind === "door" || f.kind === "furn" ? 0.5 : 0.7; ctx.stroke();
+    ctx.strokeStyle = f.kind === "cut" ? FILL.cut : "#1a1a1a"; ctx.lineWidth = f.cut ? 0.9 : f.kind === "trim" ? 0.45 : f.kind === "glass" || f.kind === "door" || f.kind === "furn" ? 0.5 : 0.7; ctx.stroke();
     if (f.op && !f.cut) carpentry(ctx, f, X, Y);
   };
   const ent = opts.entourage ? placeEntourage(el) : [];
@@ -163,7 +163,7 @@ function materialTags(ctx: CanvasRenderingContext2D, el: Elevation, X: Px, Y: Px
   faces.forEach((f, i) => {
     if (!f.mat) return;
     const a = area(f), cur = best.get(f.mat.name);
-    if (a < 0.5 || (cur && cur.a >= a)) return;
+    if (a < (f.kind === "trim" ? 0.01 : 0.5) || (cur && cur.a >= a)) return;
     let u0 = Infinity, u1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const q of f.pts) { u0 = Math.min(u0, q.u); u1 = Math.max(u1, q.u); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
     const later = faces.slice(i + 1);
