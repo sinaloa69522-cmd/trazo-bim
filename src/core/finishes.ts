@@ -66,6 +66,9 @@ export const ROOFINGS: Finish[] = [
   { id: "green", name: "Cubierta vegetal", en: "Vegetated (green) roof", color: "#6b8c4a", style: "green", dots: true, vary: 0.2 },
 ];
 
+/** Nombre en español → inglés de todos los acabados y remates, para la interfaz en inglés. */
+export const FINISH_NAMES_EN: [string, string][] = [];
+
 const ALL = new Map([...SIDINGS, ...ROOFINGS].map((f) => [f.id, f]));
 
 export function finish(id: string | undefined): Finish | undefined {
@@ -146,6 +149,8 @@ export const SOFFITS: RoofTrim[] = [
   { id: "duela-pino", name: "Plafón de duela de madera de pino", en: "Pine T&G soffit" },
   { id: "durock", name: "Plafón de panel de cemento", en: "Cement board soffit" },
 ];
+
+for (const f of [...SIDINGS, ...ROOFINGS, ...FASCIAS, ...SOFFITS]) FINISH_NAMES_EN.push([f.name, f.en]);
 
 /** Opciones del país del proyecto, más la que ya tenga la cubierta. */
 export const trimsFor = (list: RoofTrim[], us: boolean, cur?: string) => list.filter((t) => us ? t.us : !t.us || t.id === cur);
