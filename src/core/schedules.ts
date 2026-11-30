@@ -5,7 +5,7 @@ import { CIRCUITS, MEP, runLength, SYSTEMS, type Discipline } from "./mep";
 import type { OpeningKind, Project } from "./model";
 import { computeRooms } from "./rooms";
 import { openingStyle } from "./openingStyles";
-import { wallType, wallTypeLabel } from "./wallTypes";
+import { wallMaterial, wallType, wallTypeSheetLabel } from "./wallTypes";
 
 /** Un tipo de puerta o ventana: huecos del mismo tipo y medidas comparten marca. */
 export interface OpeningType {
@@ -75,10 +75,10 @@ export interface WallRow { type: string; material: string; count: number; length
 export function wallSchedule(p: Project): WallRow[] {
   const rows = new Map<string, WallRow>();
   for (const lv of p.levels) for (const w of lv.walls) {
-    const name = wallTypeLabel(w), L = dir(w).L;
+    const name = wallTypeSheetLabel(w), L = dir(w).L;
     const holes = lv.openings.filter((o) => o.wallId === w.id).reduce((s, o) => s + o.width * Math.max(0, Math.min(o.height, w.height - o.sill)), 0);
     let r = rows.get(name);
-    if (!r) { r = { type: name, material: wallType(w.type).material, count: 0, length: 0, area: 0 }; rows.set(name, r); }
+    if (!r) { r = { type: name, material: wallMaterial(wallType(w.type)), count: 0, length: 0, area: 0 }; rows.set(name, r); }
     r.count++; r.length += L; r.area += Math.max(0, L * w.height - holes);
   }
   return [...rows.values()].sort((a, b) => a.type.localeCompare(b.type, "es"));
