@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { furnitureSolids, furnitureToPlan } from "../core/furniture";
 import { discOfSystem, mepDef, systemDef } from "../core/mep";
+import { topAt, wallTop } from "../core/roofClip";
 import { bounds, dir, loc, parapet, pieces, roofAlongX, roofGeom, solidPts, wallEnds, type P3, type Pt, type RoofGeom } from "../core/geometry";
 import { stairGeom } from "../core/stairs";
 import type { Level, Opening, Roof, Wall } from "../core/model";
@@ -478,9 +479,13 @@ export class Viewer3D {
       if (cuts.some((c) => c.a < s0 + e || c.b > s1 - e || (c.lo < e && c.hi > H - e) || c.hi - c.lo < e)) return false;
       const outline: THREE.Vector2[] = [new THREE.Vector2(s0, 0)];
       for (const c of cuts.filter((c) => c.lo < e)) outline.push(new THREE.Vector2(c.a, 0), new THREE.Vector2(c.a, c.hi), new THREE.Vector2(c.b, c.hi), new THREE.Vector2(c.b, 0));
-      outline.push(new THREE.Vector2(s1, 0), new THREE.Vector2(s1, H));
-      for (const c of cuts.filter((c) => c.hi > H - e).reverse()) outline.push(new THREE.Vector2(c.b, H), new THREE.Vector2(c.b, c.lo), new THREE.Vector2(c.a, c.lo), new THREE.Vector2(c.a, H));
-      outline.push(new THREE.Vector2(s0, H));
+      // coronación recortada por la cubierta de encima: se arma por piezas si un hueco llega hasta ella
+      const tp = wallTop(lv, w, s0, s1);
+      if (tp && cuts.some((c) => c.hi > Math.min(topAt(tp, c.a, H), topAt(tp, c.b, H)) - e)) return false;
+      outline.push(new THREE.Vector2(s1, 0), new THREE.Vector2(s1, topAt(tp, s1, H)));
+      if (tp) for (const q of [...tp].reverse()) { if (q.s > s0 + e && q.s < s1 - e) outline.push(new THREE.Vector2(q.s, q.h)); }
+      else for (const c of cuts.filter((c) => c.hi > H - e).reverse()) outline.push(new THREE.Vector2(c.b, H), new THREE.Vector2(c.b, c.lo), new THREE.Vector2(c.a, c.lo), new THREE.Vector2(c.a, H));
+      outline.push(new THREE.Vector2(s0, topAt(tp, s0, H)));
       const shape = new THREE.Shape(outline);
       for (const c of cuts.filter((c) => c.lo >= e && c.hi <= H - e))
         shape.holes.push(new THREE.Path([new THREE.Vector2(c.a, c.lo), new THREE.Vector2(c.b, c.lo), new THREE.Vector2(c.b, c.hi), new THREE.Vector2(c.a, c.hi)]));
@@ -739,15 +744,18 @@ export class Viewer3D {
       }
       if (vis.muros) for (const w of m.walls) {
         const { solids, ops } = pieces(m, w), H = w.height;
+        // por piezas, cada una llega a lo más bajo de la cubierta sobre su tramo
+        const tp = wallTop(m, w, Math.min(0, ...solids.map((q) => q[0])), Math.max(dir(w).L, ...solids.map((q) => q[1])));
+        const hTo = (a: number, c: number) => tp ? Math.min(...Array.from({ length: 9 }, (_, i) => topAt(tp, a + ((c - a) * i) / 8, H))) : H;
         const mat = isSel("wall", w.id) ? this.mat.sel : this.mat.wall, fin = wallFinish(w);
         const ext = fin && !isSel("wall", w.id) ? { mat: this.finishMat(fin), side: outward(m.walls, w) } : undefined;
         // el muro sale de una sola pieza con sus huecos; por piezas (junto a puertas y ventanas) quedaban rendijas que se veían como líneas
         const one = wallSolid(m, w, solids, ops, H, mat, ext);
-        for (const [a, c] of one ? [] : solids) box(w, a, c, 0, H, w.thick, mat, true, ext);
+        for (const [a, c] of one ? [] : solids) box(w, a, c, 0, hTo(a, c), w.thick, mat, true, ext);
         for (const { o, a, b: bb } of ops) {
           const top = Math.min(H, o.sill + o.height), om = isSel("opening", o.id);
           if (!one) {
-            box(w, a, bb, top, H, w.thick, mat, true, ext);
+            if (hTo(a, bb) > top) box(w, a, bb, top, hTo(a, bb), w.thick, mat, true, ext);
             if (o.sill > 0) box(w, a, bb, 0, o.sill, w.thick, mat, true, ext);
           }
           if (o.kind === "door" ? vis.puertas : vis.ventanas) {
