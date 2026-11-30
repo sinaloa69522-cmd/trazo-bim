@@ -1,12 +1,12 @@
 import { imperial } from "./units";
 import { furnitureSolids, furnitureToPlan } from "./furniture";
-import { dir, endExt, loc, parapet, roofGeom, type Pt } from "./geometry";
+import { dir, endExt, loc, parapet, roofAlongX, roofGeom, type Pt } from "./geometry";
 import { dormerGeom } from "./dormers";
 import { foundation, foundationType, gradeLevel } from "./foundation";
 import { stairGeom } from "./stairs";
 import { wallMaterial, wallType, type Hatch } from "./wallTypes";
-import { fasciaOf, finishName, gableWall, gutterName, outward, roofFinish, roofTag, soffitOf, trimName, wallFinish, type Finish } from "./finishes";
-import type { OpeningKind, Project, Section } from "./model";
+import { eaveBoxName, fasciaOf, finishName, gableWall, gutterName, outward, roofFinish, roofTag, soffitOf, trimName, wallFinish, wallTrims, type Finish } from "./finishes";
+import type { OpeningKind, Project, Roof, Section } from "./model";
 
 /** Fachada vista desde ese punto cardinal (la planta tiene el norte arriba). */
 export type Facade = "S" | "E" | "N" | "O";
@@ -15,7 +15,7 @@ export const FACADES: { id: Facade; label: string }[] = [
   { id: "N", label: "Alzado norte" }, { id: "O", label: "Alzado oeste" },
 ];
 
-export type FaceKind = "wall" | "glass" | "door" | "roof" | "slab" | "stair" | "furn" | "cut";
+export type FaceKind = "wall" | "glass" | "door" | "roof" | "slab" | "stair" | "furn" | "cut" | "trim";
 /**
  * Polígono proyectado: u horizontal (de izquierda a derecha según se mira), z altura absoluta.
  * Las caras con cut están sobre el plano de corte de una sección y se dibujan encima de todo.
@@ -118,12 +118,67 @@ function project(p: Project, fr: Frame): Elevation {
     return out;
   };
   /** Prisma de base poligonal (en planta) entre dos alturas: caras laterales y, si se corta, su sección. */
-  const prism = (base: Pt[], z0: number, z1: number, kind: FaceKind, poche = true, holes: Pt[][] = [], mat?: EFace["mat"]) => {
+  const prism = (base: Pt[], z0: number, z1: number, kind: FaceKind, poche = true, holes: Pt[][] = [], mat?: EFace["mat"], nudge = 0) => {
     for (const ring of [base, ...holes]) ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length];
-      face([{ ...a, z: z0 }, { ...b, z: z0 }, { ...b, z: z1 }, { ...a, z: z1 }], kind, 0, mat);
+      face([{ ...a, z: z0 }, { ...b, z: z0 }, { ...b, z: z1 }, { ...a, z: z1 }], kind, nudge, mat);
     });
     if (poche) for (const [ua, ub] of cutSpans(base, holes)) rect(ua, ub, z0, z1);
+  };
+
+  /**
+   * Remates de una cubierta inclinada, como en el 3D: fascia en todos los bordes del contorno (aleros y hastiales),
+   * plafón cerrado bajo los aleros, canalón con codo y bajada pegada al muro, y en las de dos aguas la caja del
+   * remate del alero (eave box) en las cuatro esquinas, bajo el arranque del hastial.
+   */
+  const roofTrims = (r: Roof, g: ReturnType<typeof roofGeom>, e: number) => {
+    const [o0, , o2] = g.outline, eps = 1e-3, o = r.overhang;
+    const tan = Math.tan((Math.max(0, Math.min(75, r.pitch)) * Math.PI) / 180), tl = r.thick / Math.cos(Math.atan(tan));
+    const on = (q: Pt) => [Math.abs(q.y - o0.y) < eps, Math.abs(q.x - o2.x) < eps, Math.abs(q.y - o2.y) < eps, Math.abs(q.x - o0.x) < eps];
+    const sideOf = (a: Pt, b: Pt) => { const A = on(a), B = on(b); return A.findIndex((v, i) => v && B[i]); };
+    const N = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
+    const fh = tl + 0.1, out = 0.02, ground = Math.min(grade, p.levels[0]?.elev ?? 0), spouts = new Set<string>();
+    const zE = e + r.base - o * tan;
+    for (const f of g.faces) f.forEach((a0, i) => {
+      const b0 = f[(i + 1) % f.length], sa = sideOf(a0, b0);
+      if (sa < 0) return;
+      const a = { ...a0, z: e + a0.z }, b = { ...b0, z: e + b0.z }, n = N[sa];
+      const off = (q: P3, dz: number, k = out) => ({ x: q.x + n.x * k, y: q.y + n.y * k, z: q.z + dz });
+      // fascia: del canto superior del faldón a 10 cm bajo el inferior
+      face([off(a, 0.01), off(b, 0.01), off(b, -fh), off(a, -fh)], "trim", 0);
+      if (Math.abs(a.z - b.z) > 0.02 || a0.z > Math.min(...f.map((q) => q.z)) + 0.02) return;
+      // alero horizontal: plafón cerrado del canto de la fascia al muro
+      if (o > 0.05) prism([off(a, 0, 0), off(b, 0, 0), off(b, 0, -o), off(a, 0, -o)], a.z - fh, a.z - fh + 0.02, "trim");
+      // canalón por fuera de la fascia
+      const gz = a.z - 0.08;
+      prism([off(a, 0, out), off(b, 0, out), off(b, 0, out + 0.13), off(a, 0, out + 0.13)], gz - 0.055, gz + 0.055, "trim", true, [], undefined, 2e-3);
+      const L = Math.hypot(b.x - a.x, b.y - a.y);
+      // bajadas en los aleros paralelos a la cumbrera, cerca de la esquina y pegadas al muro
+      if (L < 1 || (sa % 2 === 0) !== roofAlongX(r)) return;
+      for (const [P, Q] of [[a, b], [b, a]]) {
+        const t = { x: (Q.x - P.x) / L, y: (Q.y - P.y) / L }, d = o + 0.3;
+        const top = { x: P.x + t.x * d + n.x * (out + 0.07), y: P.y + t.y * d + n.y * (out + 0.07) };
+        const back = o + out + 0.07 - 0.2, wl = { x: top.x - n.x * back, y: top.y - n.y * back };
+        const key = `${Math.round(wl.x * 4)},${Math.round(wl.y * 4)}`;
+        if (spouts.has(key)) continue;
+        spouts.add(key);
+        const k = 0.037, sq = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: wl.x + t.x * k * i + n.x * k * j, y: wl.y + t.y * k * i + n.y * k * j }));
+        prism(sq, ground, gz - 0.3, "trim", true, [], undefined, 3e-3);
+        // codo del canalón al muro, visto de lado en el hastial
+        const tp = (q: Pt, z: number) => ({ ...q, z });
+        face([tp(top, gz - 0.02), tp(wl, gz - 0.26), tp(wl, gz - 0.34), tp(top, gz - 0.1)], "trim", 3e-3);
+      }
+    });
+    if (r.kind !== "gable" || o < 0.05) return;
+    // eave box: la fascia del alero da la vuelta bajo el hastial, del canto al muro y 30 cm más a lo largo de él
+    const along = roofAlongX(r), R = 0.3, [x0, y0] = [o0.x, o0.y], [x1, y1] = [o2.x, o2.y];
+    const U = along ? [x0, x1] : [y0, y1], V = along ? [y0, y1] : [x0, x1];
+    const P2 = (u: number, v: number): Pt => (along ? { x: u, y: v } : { x: v, y: u });
+    const box = { hatch: "solid" as const, name: eaveBoxName() };
+    for (const [ui, su] of [[U[0], 1], [U[1], -1]]) for (const [vi, sv] of [[V[0], 1], [V[1], -1]]) {
+      const ua = ui, ub = ui + su * o, va = vi, vb = vi + sv * (o + R);
+      prism([P2(ua, va), P2(ub, va), P2(ub, vb), P2(ua, vb)], zE + tl - fh, zE + tl + 0.01, "trim", true, [], box, 1e-3);
+    }
   };
 
   // con piso de madera la cimentación asoma sobre el terreno: muro de block (o concreto), pilares, solera y viga de borde
@@ -175,6 +230,37 @@ function project(p: Project, fr: Frame): Elevation {
         side(-h, fk, s0, s1, e + o.sill, e + top, 1e-3, op);
         side(h, fk, s0, s1, e + o.sill, e + top, 1e-3, op);
       }
+      // molduras del revestimiento, un poco por fuera de su cara: esquineros, marcos de los vanos (canal J en el vinil)
+      // y tabla de friso bajo el alero
+      const tr = fin && out ? wallTrims(fin) : null;
+      if (tr) {
+        const n = out * (h + 0.018);
+        const strip = (s0: number, s1: number, z0: number, z1: number, name?: string) => {
+          if (s1 - s0 < 1e-3 || z1 - z0 < 1e-3) return;
+          const p0 = loc(w, s0, n), p1 = loc(w, s1, n);
+          face([{ ...p0, z: z0 }, { ...p1, z: z0 }, { ...p1, z: z1 }, { ...p0, z: z1 }], "trim", 0, name ? { hatch: "solid", name } : undefined);
+        };
+        if (tr.frieze) strip(a, b, e + H - 0.14, e + H, tr.frieze);
+        // esquinero en cada extremo, salvo donde el muro sigue en línea recta con otro revestido
+        const straight = (px: number, py: number) => lv.walls.some((o) => {
+          if (o === w || !wallFinish(o)) return false;
+          if (Math.hypot(o.x1 - px, o.y1 - py) > 0.05 && Math.hypot(o.x2 - px, o.y2 - py) > 0.05) return false;
+          const ol = Math.hypot(o.x2 - o.x1, o.y2 - o.y1) || 1;
+          return Math.abs(((o.x2 - o.x1) * uy - (o.y2 - o.y1) * ux) / ol) < 0.05;
+        });
+        if (tr.corner && tr.cornerW) {
+          if (!straight(w.x1, w.y1)) strip(a, a + tr.cornerW, e, e + H, tr.corner);
+          if (!straight(w.x2, w.y2)) strip(b - tr.cornerW, b, e, e + H, tr.corner);
+        }
+        const cw = tr.casingW;
+        if (tr.casing && cw) for (const o of ops) {
+          const s0 = o.t * L - o.width / 2, s1 = o.t * L + o.width / 2, zs = e + o.sill, zt = e + Math.min(H, o.sill + o.height), win = o.kind === "window";
+          strip(s0 - cw, s0, win ? zs - cw : zs, zt + cw, tr.casing);
+          strip(s1, s1 + cw, win ? zs - cw : zs, zt + cw, tr.casing);
+          strip(s0, s1, zt, Math.min(zt + cw, e + H), tr.casing);
+          if (win) strip(s0, s1, zs - cw, zs, tr.casing);
+        }
+      }
       // sección del muro: si el corte pasa por un hueco, queda el antepecho y el dintel
       for (const [ua, ub] of cutSpans([loc(w, a, -h), loc(w, b, -h), loc(w, b, h), loc(w, a, h)])) {
         wallCuts.push({ ua, ub, top: e + H });
@@ -209,6 +295,7 @@ function project(p: Project, fr: Frame): Elevation {
         });
         if (best) pitches.push({ ...(best as { u: number; z: number }), tan, pitch: r.pitch });
       }
+      if (r.kind !== "flat") roofTrims(r, g, e);
       for (const f of g.faces) face(f.map((q) => ({ ...q, z: e + q.z })), "roof", 0, tile);
       for (const f of g.gables) {
         // el hastial lleva el acabado del muro sobre el que se levanta

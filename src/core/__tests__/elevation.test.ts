@@ -24,6 +24,7 @@ describe("alzados", () => {
     const [s, e, n, o] = (["S", "E", "N", "O"] as const).map((f) => elevation(p, f));
     expect(n.z1).toBeCloseTo(s.z1);
     expect(e.u1 - e.u0).toBeCloseTo(o.u1 - o.u0);
-    expect(e.u1 - e.u0).toBeCloseTo(8);
+    // el alero (8 m) más los canalones, que sobresalen 15 cm a cada lado
+    expect(e.u1 - e.u0).toBeCloseTo(8.3);
   });
 });

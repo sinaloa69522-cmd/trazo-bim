@@ -189,3 +189,27 @@ export function rand(seed: number) {
   let s = seed >>> 0 || 1;
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 10000) / 10000; };
 }
+
+/** Molduras que acompañan a un revestimiento en fachada: esquinero exterior, marco de vanos y tabla de friso bajo el alero. */
+export interface WallTrims { corner?: string; cornerW: number; casing?: string; casingW: number; frieze?: string }
+export function wallTrims(f: Finish | undefined): WallTrims {
+  const us = imperial(), T = (es: string, en: string) => (us ? en : es);
+  if (!f) return { cornerW: 0, casingW: 0 };
+  if (f.id.startsWith("vinyl")) return {
+    corner: T("Esquinero exterior de vinil", "Vinyl outside corner post"), cornerW: 0.09,
+    casing: T("Canal J de vinil en vanos y bajo el plafón", "Vinyl J-channel at openings and soffit"), casingW: 0.025,
+  };
+  if (f.id === "metal-panel") return {
+    corner: T("Esquinero metálico", "Metal outside corner trim"), cornerW: 0.06,
+    casing: T("Remate J metálico en vanos", "Metal J-trim at openings"), casingW: 0.035,
+  };
+  if (f.id === "stucco") return { casing: T("Moldura de estuco en vanos", "Stucco trim surround at openings"), casingW: 0.06, cornerW: 0 };
+  if (f.id === "brick-veneer" || f.id === "stone-veneer") return { cornerW: 0, casingW: 0 };
+  return {
+    corner: T("Esquinero exterior 5/4×4", "5/4×4 outside corner trim"), cornerW: 0.09,
+    casing: T("Marco 5/4×4 en puertas y ventanas", "5/4×4 window & door trim"), casingW: 0.09,
+    frieze: T("Tabla de friso 1×6", "1×6 frieze board"),
+  };
+}
+/** Caja del remate del alero en el hastial (eave box / boxed eave return). */
+export const eaveBoxName = () => (imperial() ? "Boxed eave return (eave box)" : "Remate de alero en caja (eave box)");
