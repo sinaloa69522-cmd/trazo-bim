@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { summarize, type Version } from "../core/versions";
+import { fmtArea } from "../core/units";
 import type { Editor } from "../editor/Editor";
 import { saveFile } from "./saveFile";
 
 const when = (iso: string) => new Date(iso).toLocaleString("es-MX", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const sum = (s: Version["summary"]) => `${s.levels} nivel${s.levels > 1 ? "es" : ""} · ${s.walls} muros · ${s.openings} vanos · ${s.area.toFixed(1)} m²`;
+const sum = (s: Version["summary"]) => `${s.levels} nivel${s.levels > 1 ? "es" : ""} · ${s.walls} muros · ${s.openings} vanos · ${fmtArea(s.area)}`;
 
 /** Historial de versiones con nombre: guardar la actual, volver a una anterior, descargarla o borrarla. */
 export function VersionsDialog({ ed, onClose }: { ed: Editor; onClose: () => void }) {

@@ -6,6 +6,7 @@ import { Presentation } from "./Presentation";
 import { DocDialog } from "./DocDialog";
 import { memoria } from "../core/memoria";
 import { VersionsDialog } from "./VersionsDialog";
+import { setUiEnglish } from "./i18n";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Editor, type Tool } from "../editor/Editor";
 import { mepDef, type Discipline } from "../core/mep";
@@ -183,6 +184,9 @@ export function App() {
   const [panel, setPanel] = useState(false);
 
   useEffect(() => { try { localStorage.setItem("trazo-view", view); } catch { /* sin almacenamiento */ } }, [view]);
+  // proyecto de EE.UU.: toda la interfaz en inglés
+  const usUi = ed.project.units === "imperial";
+  useEffect(() => { setUiEnglish(usUi); }, [usUi]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {

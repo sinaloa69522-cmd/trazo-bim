@@ -784,10 +784,12 @@ function FurnitureIcon({ kind, size = 34 }: { kind: string; size?: number }) {
 }
 
 /** Nombre en EE.UU. de lo que cambia de un país a otro. */
-const MEP_EN: Record<string, string> = {
-  enchufe: "Contacto 15/20 A (receptacle)", "enchufe-fuerza": "Contacto 240 V (range / dryer)", cuadro: "Tablero 200 A (main panel)",
-  acometida: "Acometida y medidor (service)", sumidero: "Coladera (floor drain)", bajante: "Bajante y ventila (stack / VTR)",
-  contador: "Medidor de agua (water meter)", registro: "Registro (cleanout)", termo: "Calentador 50 gal (water heater)",
+export const MEP_EN: Record<string, string> = {
+  luz: "Ceiling light", aplique: "Wall sconce", interruptor: "Single-pole switch", conmutador: "3-way switch",
+  enchufe: "Duplex receptacle 15/20 A", "enchufe-fuerza": "240 V receptacle (range / dryer)", cuadro: "Main panel 200 A",
+  acometida: "Service entrance & meter", "toma-af": "Cold water outlet", "toma-ac": "Hot water outlet", desague: "Fixture drain",
+  sumidero: "Floor drain", bajante: "Stack & vent (VTR)", llave: "Shut-off valve", contador: "Water meter",
+  registro: "Cleanout", tinaco: "Roof water tank", termo: "Water heater 50 gal",
 };
 
 function MepCatalog({ ed }: { ed: Editor }) {
