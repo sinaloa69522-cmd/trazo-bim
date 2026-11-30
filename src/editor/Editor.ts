@@ -1,3 +1,4 @@
+import { toEnglish, toSpanish } from "../core/names";
 import type { MemberKind } from "../core/framing";
 import { clearSheet, withLine, withNote, withText, type SheetLine, type SheetNote } from "../core/sheetEdits";
 import { deckGeom, deckType, fitDecks } from "../core/decks";
@@ -258,7 +259,13 @@ export class Editor {
     const b = this.project.budget;
     const budget = u === "imperial" && b.currency === "MXN" ? { ...b, currency: "USD", tax: b.tax === 16 ? 0 : b.tax }
       : u === "metric" && b.currency === "USD" ? { ...b, currency: "MXN", tax: b.tax === 0 ? 16 : b.tax } : b;
-    this.project = { ...this.project, units: u, budget };
+    // los nombres usuales de niveles y espacios pasan al idioma de las láminas del país
+    const tr = u === "imperial" ? toEnglish : toSpanish;
+    for (const lv of this.project.levels) { lv.name = tr(lv.name); for (const r of lv.rooms) r.name = tr(r.name); }
+    const info = { ...this.project.info };
+    if (u === "imperial" && info.name === "Vivienda unifamiliar") info.name = "Single-family residence";
+    if (u === "metric" && info.name === "Single-family residence") info.name = "Vivienda unifamiliar";
+    this.project = { ...this.project, units: u, budget, info };
     Object.assign(this.defaults, u === "imperial" ? US_DEFAULTS : METRIC_DEFAULTS);
     this.log(u === "imperial"
       ? `Proyecto en EE.UU.: wood frame, IRC, juego de permiso en inglés y dólares. Medidas en pies y pulgadas: teclea 12'6", 12' o 6" (un número solo son pies). Muro por defecto 2x6, puerta 3'-0" × 6'-8".`
@@ -410,7 +417,7 @@ export class Editor {
     // la copia no lleva cubiertas (se mueven abajo) ni secciones (cortan todo el edificio)
     const full = copy ? { ...cloneModel(this.model), roofs: [], sections: [] } : undefined;
     const content = full && copy === "struct" ? { ...full, furniture: [], fixtures: [], runs: [], marks: [], texts: [], hatches: [], underlays: [], decks: [], lines: [] } : full;
-    const lv = newLevel(n === 1 ? "Planta 1" : `Planta ${n}`, elev, content);
+    const lv = newLevel(imperial() ? toEnglish(`Planta ${n}`) : `Planta ${n}`, elev, content);
     // la planta nueva vacía arranca sobre su losa de entrepiso (el contorno de las losas de abajo),
     // con el hueco ya abierto sobre cada escalera que sube a ella
     if (!copy) {
@@ -1201,7 +1208,7 @@ export class Editor {
   placeRoom(x: number, y: number) {
     const m = this.model, ex = roomAt(m, this.rooms, x, y);
     if (ex) { this.sel = { type: "room", id: ex.id }; this.log(`Ese espacio ya es "${ex.name}".`); return; }
-    const r = { id: nextId(m), x, y, name: `Habitación ${m.rooms.length + 1}` };
+    const r = { id: nextId(m), x, y, name: `${imperial() ? "Room" : "Habitación"} ${m.rooms.length + 1}` };
     m.rooms.push(r);
     const g = computeRooms(m), c = g?.rooms.get(r.id);
     if (!c?.ok) { m.rooms.pop(); this.log("Ahí no hay un espacio cerrado por muros. Las puertas y ventanas cuentan como cerradas."); return; }

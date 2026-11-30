@@ -87,7 +87,7 @@ export function narrative(p: Project): Doc {
   if (walls.length) {
     const t = [...typeOf.values()];
     B.push({ table: [["Wall type", "Assembly", "Length", "Net area"], ...walls.map((w) => {
-      const wt = t.find((x) => x.material === w.material);
+      const wt = t.find((x) => x.material === w.material || x.enMat === w.material);
       return [wt?.id.startsWith("us-") ? wt.id.replace("us-", "").toUpperCase() : w.type, (wt && WALL_EN[wt.id]) || w.material, `${Math.round(w.length / FT)} LF`, sf(w.area)];
     })], head: true, widths: [0.8, 2.6, 0.8, 0.9] });
   }

@@ -1,9 +1,10 @@
+import { imperial } from "./units";
 import { furnitureSolids, furnitureToPlan } from "./furniture";
 import { dir, endExt, loc, parapet, roofGeom, type Pt } from "./geometry";
 import { dormerGeom } from "./dormers";
 import { foundation, foundationType, gradeLevel } from "./foundation";
 import { stairGeom } from "./stairs";
-import { wallType, type Hatch } from "./wallTypes";
+import { wallMaterial, wallType, type Hatch } from "./wallTypes";
 import { fasciaOf, finishName, gableWall, gutterName, outward, roofFinish, roofTag, soffitOf, trimName, wallFinish, type Finish } from "./finishes";
 import type { OpeningKind, Project, Section } from "./model";
 
@@ -130,7 +131,7 @@ function project(p: Project, fr: Frame): Elevation {
   if (ft.framedFloor) for (const m of foundation(p)) {
     if (!["foundation", "pier", "sill", "rim", "girder"].includes(m.kind)) continue;
     const vertical = Math.abs(m.b.z - m.a.z) > 1e-6, mat: EFace["mat"] = m.kind === "foundation" || m.kind === "pier"
-      ? (/CONC/.test(m.size) ? { hatch: "concrete", name: "Muro de concreto" } : { hatch: "block", name: "Block de concreto (CMU)" })
+      ? (/CONC/.test(m.size) ? { hatch: "concrete", name: imperial() ? "Concrete foundation wall" : "Muro de concreto" } : { hatch: "block", name: imperial() ? "CMU foundation wall" : "Block de concreto (CMU)" })
       : undefined;
     let base: Pt[], z0: number, z1: number;
     if (vertical) {
@@ -154,7 +155,7 @@ function project(p: Project, fr: Frame): Elevation {
     for (const w of lv.walls) {
       // el muro entero, sin trocear por los huecos, para que no aparezcan juntas falsas en la fachada
       const h = w.thick / 2, H = w.height, { L, ux, uy } = dir(w), e0 = endExt(lv, w, 0), e1 = endExt(lv, w, 1), a = -e0, b = L + e1;
-      const wt = wallType(w.type), mat = { hatch: wt.hatch, name: wt.material };
+      const wt = wallType(w.type), mat = { hatch: wt.hatch, name: wallMaterial(wt) };
       // el revestimiento va por la cara exterior; la interior, sin trama (es el acabado de dentro)
       const fin = wallFinish(w), out = fin ? outward(lv.walls, w) : 0, ext = fin && { hatch: "solid" as const, name: finishName(fin), finish: fin };
       const side = (n: number, kind: FaceKind, s0: number, s1: number, z0: number, z1: number, nudge = 0, op?: EFace["op"]) => {
@@ -212,7 +213,7 @@ function project(p: Project, fr: Frame): Elevation {
       for (const f of g.gables) {
         // el hastial lleva el acabado del muro sobre el que se levanta
         const w = gableWall(lv.walls, f), fin = wallFinish(w);
-        face(f.map((q) => ({ ...q, z: e + q.z })), "wall", 0, fin ? { hatch: "solid", name: finishName(fin), finish: fin } : w ? { hatch: wallType(w.type).hatch, name: wallType(w.type).material } : undefined);
+        face(f.map((q) => ({ ...q, z: e + q.z })), "wall", 0, fin ? { hatch: "solid", name: finishName(fin), finish: fin } : w ? { hatch: wallType(w.type).hatch, name: wallMaterial(wallType(w.type)) } : undefined);
       }
       // buhardillas: techo con el material de la cubierta, frente y costados de muro y la ventana
       for (const dm of r.dormers ?? []) {

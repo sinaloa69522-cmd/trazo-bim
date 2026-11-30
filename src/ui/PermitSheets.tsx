@@ -208,7 +208,7 @@ export function CoverBody({ ed, box }: { ed: Editor; box: { x: number; y: number
       </div>
       <div>
         <h4>Vicinity map</h4>
-        <SiteMap ed={ed} h={60} en empty="PROJECT SITE · SET IT IN «Datos del proyecto»" />
+        <SiteMap ed={ed} h={60} en empty="PROJECT SITE · SET THE ADDRESS IN PROJECT INFO" />
       </div>
     </div>
   );
