@@ -3,7 +3,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { furnitureSolids, furnitureToPlan } from "../core/furniture";
 import { discOfSystem, mepDef, systemDef } from "../core/mep";
 import { topAt, wallTop } from "../core/roofClip";
-import { bounds, dir, loc, parapet, pieces, roofAlongX, roofGeom, solidPts, wallEnds, type P3, type Pt, type RoofGeom } from "../core/geometry";
+import { isExterior } from "../core/permit";
+import { bounds, dir, endExt, loc, parapet, pieces, roofAlongX, roofGeom, solidPts, wallEnds, type P3, type Pt, type RoofGeom } from "../core/geometry";
 import { stairGeom } from "../core/stairs";
 import type { Level, Opening, Roof, Wall } from "../core/model";
 import { openingStyle } from "../core/openingStyles";
@@ -11,7 +12,7 @@ import { dormerGeom } from "../core/dormers";
 import { finish, gableWall, outward, roofFinish, ROOFINGS, wallFinish, type Finish } from "../core/finishes";
 import { finishTile, shade } from "./finishTextures";
 import { framing, MEMBER_COLOR, type Member } from "../core/framing";
-import { foundation, gradeLevel } from "../core/foundation";
+import { foundation, gradeLevel, rimBottom } from "../core/foundation";
 import { deckBoxes, type Box } from "../core/decks";
 import type { Editor } from "./Editor";
 import { grass, pavingMaterial, SKY, skyDome, skyEnvironment, tree, treeSpots } from "./scenery";
@@ -751,6 +752,9 @@ export class Viewer3D {
         const ext = fin && !isSel("wall", w.id) ? { mat: this.finishMat(fin), side: outward(m.walls, w) } : undefined;
         // el muro sale de una sola pieza con sus huecos; por piezas (junto a puertas y ventanas) quedaban rendijas que se veían como líneas
         const one = wallSolid(m, w, solids, ops, H, mat, ext);
+        // planta baja sobre piso de madera: el muro exterior baja, con su revestimiento, a tapar la solera y la viga de borde
+        const rb = li === 0 ? rimBottom(project) : null;
+        if (rb !== null && rb < m.elev - 1e-3 && isExterior(w, 0, m.walls)) box(w, -endExt(m, w, 0), dir(w).L + endExt(m, w, 1), rb - m.elev, 0.002, w.thick, mat, true, ext);
         for (const [a, c] of one ? [] : solids) box(w, a, c, 0, hTo(a, c), w.thick, mat, true, ext);
         for (const { o, a, b: bb } of ops) {
           const top = Math.min(H, o.sill + o.height), om = isSel("opening", o.id);

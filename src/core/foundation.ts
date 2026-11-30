@@ -203,3 +203,14 @@ export function foundation(p: Project): Member[] {
   }
   return out;
 }
+
+/**
+ * Cara superior del muro de cimentación bajo el piso de madera (crawl space, sótano, pilares): hasta ahí bajan
+ * los muros exteriores de la planta baja, cubriendo la solera y la viga de borde con su revestimiento.
+ * null si la planta baja apoya en losa.
+ */
+export function rimBottom(p: Project): number | null {
+  const lv = p.levels[0], ft = foundationType(p);
+  if (!lv || !ft.framedFloor) return null;
+  return lv.elev - floorDepth(lv).d - SUBFLOOR - T;
+}
