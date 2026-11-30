@@ -34,4 +34,16 @@ describe("muros bajo la cubierta", () => {
     const wallTopZ = Math.max(...el.faces.filter((f) => f.kind === "wall").flatMap((f) => f.pts.map((q) => q.z)));
     expect(wallTopZ).toBeLessThan(ridge);
   });
+
+  it("un ala de una planta con muros a la altura del nivel de arriba: se recortan los de la cubierta baja, no el medianero bajo el vuelo", () => {
+    const p = sampleProject(), lv = p.levels[0], r = lv.roofs[0];
+    for (const w of lv.walls) w.height = r.base + 0.3;
+    const x0 = Math.min(r.x1, r.x2), y0 = Math.min(r.y1, r.y2), y1 = Math.max(r.y1, r.y2);
+    // muro fuera del contorno de la cubierta, bajo el vuelo del hastial
+    const med = { ...lv.walls[0], id: 9999, x1: x0 - 0.1, y1: y0, x2: x0 - 0.1, y2: y1 };
+    lv.walls.push(med);
+    expect(wallTop(lv, med, 0, dir(med).L)).toBeNull();
+    const clipped = lv.walls.filter((w) => w !== med && wallTop(lv, w, 0, dir(w).L));
+    expect(clipped.length).toBeGreaterThan(0);
+  });
 });
