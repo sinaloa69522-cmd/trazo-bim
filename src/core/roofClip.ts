@@ -41,7 +41,10 @@ export function roofUnderside(roofs: Roof[], q: Pt, geoms = roofs.map(roofGeom))
   let best = Infinity;
   for (const [k, r] of roofs.entries()) {
     const g = geoms[k];
-    if (!inPoly(q, g.outline, 0.01)) continue;
+    // solo lo que queda sobre el contorno de muros de la cubierta: el vuelo del alero o del hastial no corona
+    // a un muro que está fuera (el muro medianero con la parte de dos plantas, por ejemplo)
+    const t = 0.02;
+    if (q.x < Math.min(r.x1, r.x2) - t || q.x > Math.max(r.x1, r.x2) + t || q.y < Math.min(r.y1, r.y2) - t || q.y > Math.max(r.y1, r.y2) + t) continue;
     if (r.kind === "flat") {
       if (r.holes?.some((h) => inPoly(q, h))) continue;
       best = Math.min(best, g.faces[0][0].z - r.thick);
