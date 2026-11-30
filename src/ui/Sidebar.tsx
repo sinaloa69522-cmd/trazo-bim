@@ -10,7 +10,7 @@ import { GENERIC, wallType, wallTypeLabel, wallTypesFor } from "../core/wallType
 import { LAYERS, type Dormer, type DormerWindow, type Model, type RoofKind, type RunSystem, type StairKind } from "../core/model";
 import { DRAIN_LABEL, ROOF_LABEL, type Editor } from "../editor/Editor";
 import { fmtArea, fmtDim, fmtElev, fmtField, fmtLen, fmtSmall, imperial, lenUnit, parseLen } from "../core/units";
-import { finish, finishesFor, ROOFINGS, SIDINGS, type Finish } from "../core/finishes";
+import { FASCIAS, fasciaOf, finish, finishesFor, pitchText, ROOFINGS, SIDINGS, SOFFITS, soffitOf, trimsFor, type Finish } from "../core/finishes";
 import { finishSwatch } from "../editor/finishTextures";
 import { DECK_TYPES, deckGeom, deckTakeoff, deckType, RAILS, SIDE_NAME } from "../core/decks";
 import { FOUNDATIONS, foundationType, type FoundationKind } from "../core/foundation";
@@ -270,12 +270,29 @@ function Properties({ ed, onFocusCommand }: { ed: Editor; onFocusCommand: () => 
   } else if (sel && o && sel.type === "roof") {
     const r = o as Model["roofs"][number], g = roofGeom(r);
     title = `Cubierta ${ROOF_LABEL[r.kind].toLowerCase()}`;
-    ro.push(["Superficie en planta", `${fmtArea(polygonArea(g.outline))}`], ...(r.holes?.length ? [["Huecos", String(r.holes.length)] as [string, string]] : []), ["Altura cumbrera", `${fmtLen(g.top)}`]);
+    ro.push(["Superficie en planta", `${fmtArea(polygonArea(g.outline))}`], ...(r.holes?.length ? [["Huecos", String(r.holes.length)] as [string, string]] : []), ["Altura cumbrera", `${fmtLen(g.top)}`], ...(r.kind !== "flat" ? [["Pendiente", imperial() ? `${pitchText(r.pitch).text} (${r.pitch}°)` : `${pitchText(r.pitch).rise} % (${r.pitch}°)`] as [string, string]] : []));
     body = <>
       <RoofKindField id={`${key}-k`} value={r.kind} onChange={(k) => ed.edit(() => { r.kind = k; if (k === "shed") delete r.dormers; })} />
       <RoofOrientField id={`${key}-or`} kind={r.kind} dir={r.dir ?? "auto"} drain={r.drain ?? 2}
         onDir={(d) => ed.edit(() => { if (d === "auto") delete r.dir; else r.dir = d; })} onDrain={(d) => ed.edit(() => { r.drain = d; })} />
       {r.kind !== "flat" && <NumberField id={`${key}-p`} label="Pendiente (°)" value={r.pitch} min={1} step={1} digits={0} onCommit={(v) => ed.edit(() => { r.pitch = Math.min(75, v); })} />}
+      {r.kind !== "flat" && imperial() && <>
+        <label htmlFor={`${key}-p12`}>Pendiente (X:12)</label>
+        <select id={`${key}-p12`} value={pitchText(r.pitch).rise} onChange={(e) => ed.edit(() => { r.pitch = Math.round(Math.atan(Number(e.target.value) / 12) * 18000 / Math.PI) / 100; })}
+          title="Elevación por cada 12 de avance, como se rotula en las fachadas">
+          {[...new Set([...[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(String), pitchText(r.pitch).rise])].map((v) => <option key={v} value={v}>{v}:12</option>)}
+        </select>
+      </>}
+      {r.kind !== "flat" && <>
+        <label htmlFor={`${key}-fa`}>Fascia</label>
+        <select id={`${key}-fa`} value={fasciaOf(r).id} onChange={(e) => ed.edit(() => { r.fascia = e.target.value; })} title="Tabla del canto del alero; se rotula en las fachadas">
+          {trimsFor(FASCIAS, imperial(), fasciaOf(r).id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <label htmlFor={`${key}-so`}>Plafón del alero</label>
+        <select id={`${key}-so`} value={soffitOf(r).id} onChange={(e) => ed.edit(() => { r.soffit = e.target.value; })} title="Soffit: la cara de abajo del alero; se rotula en las fachadas">
+          {trimsFor(SOFFITS, imperial(), soffitOf(r).id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </>}
       {r.kind === "flat" && <NumberField id={`${key}-pp`} label="Pretil (m, 0 sin pretil)" value={r.parapet ?? PARAPET.h} min={0} onCommit={(v) => ed.edit(() => { r.parapet = v; })} />}
       <NumberField id={`${key}-o`} label="Vuelo (m)" value={r.overhang} min={0} onCommit={(v) => ed.edit(() => { r.overhang = v; })} />
       <NumberField id={`${key}-b`} label="Arranque (m)" value={r.base} min={0} onCommit={(v) => ed.edit(() => { r.base = v; })} />

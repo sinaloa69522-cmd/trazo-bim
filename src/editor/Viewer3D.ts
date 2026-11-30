@@ -7,7 +7,7 @@ import { stairGeom } from "../core/stairs";
 import type { Level, Opening, Roof, Wall } from "../core/model";
 import { openingStyle } from "../core/openingStyles";
 import { dormerGeom } from "../core/dormers";
-import { finish, gableWall, outward, roofFinish, ROOFINGS, type Finish } from "../core/finishes";
+import { finish, gableWall, outward, roofFinish, ROOFINGS, wallFinish, type Finish } from "../core/finishes";
 import { finishTile, shade } from "./finishTextures";
 import { framing, MEMBER_COLOR, type Member } from "../core/framing";
 import { foundation, gradeLevel } from "../core/foundation";
@@ -682,7 +682,7 @@ export class Viewer3D {
         // cada hastial con el revestimiento del muro sobre el que se levanta
         for (const f of g.gables) { const fin = finish(gableWall(m.walls, f)?.finish); polys([f], fin ? this.finishMat(fin) : this.mat.gable); }
         // las buhardillas se forran con el revestimiento de la casa (el del hastial, o el de cualquier muro que lo lleve)
-        const siding = g.gables.map((f) => finish(gableWall(m.walls, f)?.finish)).find(Boolean) ?? m.walls.map((w) => finish(w.finish)).find(Boolean);
+        const siding = g.gables.map((f) => wallFinish(gableWall(m.walls, f))).find(Boolean) ?? m.walls.map((w) => wallFinish(w)).find(Boolean);
         for (const dm of r.dormers ?? []) {
           const dg = dormerGeom(r, dm);
           if (!dg) continue;
@@ -739,7 +739,7 @@ export class Viewer3D {
       }
       if (vis.muros) for (const w of m.walls) {
         const { solids, ops } = pieces(m, w), H = w.height;
-        const mat = isSel("wall", w.id) ? this.mat.sel : this.mat.wall, fin = finish(w.finish);
+        const mat = isSel("wall", w.id) ? this.mat.sel : this.mat.wall, fin = wallFinish(w);
         const ext = fin && !isSel("wall", w.id) ? { mat: this.finishMat(fin), side: outward(m.walls, w) } : undefined;
         // el muro sale de una sola pieza con sus huecos; por piezas (junto a puertas y ventanas) quedaban rendijas que se veían como líneas
         const one = wallSolid(m, w, solids, ops, H, mat, ext);

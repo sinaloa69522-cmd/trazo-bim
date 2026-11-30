@@ -105,6 +105,9 @@ export interface Roof {
   thick: number;
   /** Material de cubierta (finishes.ts); sin él, teja cerámica en las inclinadas */
   finish?: string;
+  /** Fascia y plafón del alero (FASCIAS y SOFFITS de finishes.ts); sin dato, los usuales del país */
+  fascia?: string;
+  soffit?: string;
   /** Azotea: altura del pretil sobre el lecho alto de la losa (sin dato, 0,60 m; 0 sin pretil) */
   parapet?: number;
   /** Azotea: huecos (cubo de escalera, tragaluz), polígonos en planta */

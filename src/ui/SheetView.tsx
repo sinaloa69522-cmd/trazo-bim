@@ -262,7 +262,7 @@ function Sheet({ ed, content, level, scale, zoom = 1, set, os = OVERSAMPLE, edit
         const cx = (i % g.cols) * cw, cy = Math.floor(i / g.cols) * ch;
         const w = (e.el.u1 - e.el.u0) * s, h = (e.el.z1 - e.el.z0) * s;
         const m = ELEV_PAD(stacked), ox = cx + (cw - m.w * PX_MM - w) / 2 + m.left * PX_MM, oy = cy + (ch - m.h * PX_MM + h) / 2 + m.top * PX_MM;
-        drawElevation(ctx, e.el, ox, oy, s, e.label, { tags: stacked, dims: true, entourage: p.entourage !== false });
+        drawElevation(ctx, e.el, ox, oy, s, e.label, { tags: content !== "sec", dims: true, entourage: p.entourage !== false });
       });
       return;
     }
