@@ -72,6 +72,11 @@ export function finish(id: string | undefined): Finish | undefined {
   return id ? ALL.get(id) : undefined;
 }
 
+/** Revestimiento exterior de un muro: el elegido o, en los muros de bastidor de madera de EE.UU., el siding de fibrocemento que presupuesta el proyecto. */
+export function wallFinish(w: Pick<Wall, "finish" | "type"> | undefined): Finish | undefined {
+  return finish(w?.finish) ?? (w?.type?.startsWith("us-") ? ALL.get("fiber-lap") : undefined);
+}
+
 /** Acabados que solo se usan en EE.UU. (siding de madera o vinil, teja asfáltica, membranas) y en México no. */
 const US_ONLY = new Set(["vinyl-lap", "vinyl-dutch", "fiber-lap", "smart-lap", "cedar-bevel", "board-batten", "t111", "shake-siding", "asphalt-3tab", "asphalt-arch", "cedar-shake", "tpo", "epdm"]);
 /** Acabados del país del proyecto. */
@@ -111,10 +116,67 @@ export function gableWall(walls: Wall[], f: { x: number; y: number; z: number }[
 /** Acabados que aparecen en el proyecto, primero los de fachada. */
 export function usedFinishes(levels: { walls: Wall[]; roofs: Roof[] }[]): Finish[] {
   const ids = new Set<string>();
-  for (const l of levels) for (const w of l.walls) if (w.finish && ALL.has(w.finish)) ids.add(w.finish);
+  for (const l of levels) for (const w of l.walls) { const f = wallFinish(w); if (f) ids.add(f.id); }
   const roofs = new Set<string>();
   for (const l of levels) for (const r of l.roofs) { const f = roofFinish(r); if (f) roofs.add(f.id); }
   return [...SIDINGS.filter((f) => ids.has(f.id)), ...ROOFINGS.filter((f) => roofs.has(f.id))];
+}
+
+/** Pieza de remate de la cubierta (fascia, plafón del alero, canalón) con su nombre en las notas de fachada. */
+export interface RoofTrim { id: string; name: string; en: string; us?: boolean }
+
+/** Fascias: la tabla del canto del alero. */
+export const FASCIAS: RoofTrim[] = [
+  { id: "fc-1x8", name: "Fascia de fibrocemento 1×8 pintada", en: "Fiber cement fascia 1×8, painted", us: true },
+  { id: "alum-2x6", name: "Fascia de madera 2×6 forrada de aluminio", en: "Aluminum-wrapped 2×6 fascia", us: true },
+  { id: "pvc-1x8", name: "Fascia de PVC 1×8", en: "PVC fascia 1×8", us: true },
+  { id: "cedar-1x8", name: "Fascia de cedro 1×8 entintada", en: "Cedar fascia 1×8, stained", us: true },
+  { id: "losa-gotero", name: "Canto de losa aplanado con gotero", en: "Plastered slab edge with drip" },
+  { id: "pino-1x8", name: "Fascia de madera de pino 1×8 barnizada", en: "Pine fascia 1×8, varnished" },
+  { id: "lamina", name: "Fascia de lámina galvanizada pintada", en: "Painted galvanized steel fascia" },
+];
+
+/** Plafones del alero (soffit). */
+export const SOFFITS: RoofTrim[] = [
+  { id: "vinyl-vented", name: "Plafón de alero de vinil ventilado", en: "Vented vinyl soffit", us: true },
+  { id: "alum-vented", name: "Plafón de alero de aluminio ventilado", en: "Vented aluminum soffit", us: true },
+  { id: "fc-vented", name: "Plafón de fibrocemento ventilado", en: "Fiber cement vented soffit panel", us: true },
+  { id: "beadboard", name: "Plafón de duela de madera (beadboard)", en: "Wood T&G beadboard soffit", us: true },
+  { id: "aplanado", name: "Plafón de alero aplanado de mezcla y pintado", en: "Plastered soffit, painted" },
+  { id: "duela-pino", name: "Plafón de duela de madera de pino", en: "Pine T&G soffit" },
+  { id: "durock", name: "Plafón de panel de cemento", en: "Cement board soffit" },
+];
+
+/** Opciones del país del proyecto, más la que ya tenga la cubierta. */
+export const trimsFor = (list: RoofTrim[], us: boolean, cur?: string) => list.filter((t) => us ? t.us : !t.us || t.id === cur);
+
+const pick = (list: RoofTrim[], id: string | undefined, def: string) => list.find((t) => t.id === id) ?? list.find((t) => t.id === def)!;
+/** Fascia de la cubierta: la elegida o la usual del país. */
+export const fasciaOf = (r: Roof) => pick(FASCIAS, r.fascia, imperial() ? "fc-1x8" : "losa-gotero");
+/** Plafón del alero: el elegido o el usual del país. */
+export const soffitOf = (r: Roof) => pick(SOFFITS, r.soffit, imperial() ? "vinyl-vented" : "aplanado");
+export const trimName = (t: RoofTrim) => (imperial() ? t.en : t.name);
+/** Canalón y bajadas, como los dibuja el 3D en los aleros horizontales. */
+export const gutterName = () => (imperial() ? "5\" K-style aluminum gutter, 3×4 downspouts" : "Canalón galvanizado y bajadas pluviales de PVC 4\"");
+
+/** Tipo de cubierta en palabras. */
+export function roofKindName(r: Roof): string {
+  const us = imperial();
+  return { flat: us ? "Flat roof" : "Azotea plana", gable: us ? "Gable roof" : "Cubierta a dos aguas", hip: us ? "Hip roof" : "Cubierta a cuatro aguas", shed: us ? "Shed roof" : "Cubierta a un agua" }[r.kind];
+}
+
+/** Pendiente como se rotula: en EE.UU. elevación por cada 12 de avance (6:12), en México en por ciento. */
+export function pitchText(pitchDeg: number): { rise: string; run: string; text: string } {
+  const tan = Math.tan((Math.max(0, Math.min(75, pitchDeg)) * Math.PI) / 180);
+  if (imperial()) { const rise = String(Math.round(tan * 24) / 2); return { rise, run: "12", text: `${rise}:12` }; }
+  const pc = String(Math.round(tan * 100));
+  return { rise: pc, run: "100", text: `pendiente ${pc} %` };
+}
+
+/** Rótulo completo de la cubierta en la fachada: material, tipo y pendiente. */
+export function roofTag(r: Roof, f: Finish): string {
+  const kind = roofKindName(r), pt = r.kind === "flat" ? "" : `, ${pitchText(r.pitch).text}`;
+  return `${finishName(f)} — ${imperial() ? kind.toLowerCase() : kind.charAt(0).toLowerCase() + kind.slice(1)}${pt}`;
 }
 
 /** Pseudoaleatorio estable (para que la textura y el despiece no cambien de un dibujo a otro). */

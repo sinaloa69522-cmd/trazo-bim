@@ -2,6 +2,7 @@ import { drawEntourage, placeEntourage } from "./entourage";
 import { fmtDim, fmtElev, imperial } from "../core/units";
 import { elevationDims, type EFace, type Elevation, type FaceKind } from "../core/elevation";
 import { elevationLines } from "../core/openingStyles";
+import { pitchText } from "../core/finishes";
 
 const FILL: Record<FaceKind, string> = {
   wall: "#ffffff", glass: "#dfe8ee", door: "#efe7dc", roof: "#e6e6e6", slab: "#d4d4d4", stair: "#ece8e0", furn: "#f4f4f4", cut: "#2b2b2b",
@@ -72,7 +73,7 @@ export function drawElevation(ctx: CanvasRenderingContext2D, el: Elevation, ox: 
   const below = Math.max(oy, gy);
   let rows = 0;
   if (opts.dims) rows = chainDims(ctx, el, X, Y, below);
-  if (opts.tags) materialTags(ctx, el, X, Y);
+  if (opts.tags) { pitchSymbols(ctx, el, X, Y); materialTags(ctx, el, X, Y); eaveNotes(ctx, el, X, Y); }
   // título de la vista, debajo de las cotas
   ctx.font = `600 10px 'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif`; ctx.fillStyle = "#111";
   ctx.fillText(title.toUpperCase(), X(el.u0), (rows ? below + rows * 10 : oy) + 16);
@@ -173,7 +174,7 @@ function materialTags(ctx: CanvasRenderingContext2D, el: Elevation, X: Px, Y: Px
   });
   ctx.font = `7px 'IBM Plex Sans', system-ui, sans-serif`;
   [...best.values()].forEach(({ f, q }, k) => {
-    const x = X(q.u), y = Y(q.z), tx = x + 14, ty = y - 12 - (k % 2) * 9, label = f.mat!.name;
+    const x = X(q.u), y = Y(q.z), tx = x + 14, ty = y - 12 - (k % 2) * 9, label = f.mat!.tag ?? f.mat!.name;
     const tw = ctx.measureText(label).width;
     ctx.fillStyle = "#111"; ctx.strokeStyle = "#111"; ctx.lineWidth = 0.5;
     ctx.beginPath(); ctx.arc(x, y, 1.3, 0, Math.PI * 2); ctx.fill();
@@ -181,6 +182,45 @@ function materialTags(ctx: CanvasRenderingContext2D, el: Elevation, X: Px, Y: Px
     ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fillRect(tx + 1, ty - 8, tw + 3, 7.5);
     ctx.fillStyle = "#111"; ctx.fillText(label, tx + 2, ty - 1.5);
   });
+}
+
+/**
+ * Notas de los remates del alero (fascia, plafón, canalón): un bloque arriba a la izquierda, bajo la cumbrera,
+ * con la directriz subiendo desde su punto en el alero izquierdo. En el hastial queda en el cielo junto al
+ * faldón; en la fachada larga, sobre la teja con fondo blanco.
+ */
+function eaveNotes(ctx: CanvasRenderingContext2D, el: Elevation, X: Px, Y: Px) {
+  const ns = [...(el.notes ?? [])].sort((a, b) => b.z - a.z || a.u - b.u);
+  if (!ns.length) return;
+  ctx.save();
+  ctx.font = `7px 'IBM Plex Sans', system-ui, sans-serif`; ctx.lineWidth = 0.5; ctx.strokeStyle = "#111";
+  const uL = Math.min(...ns.map((n) => n.u)), n = ns.length, tx = X(uL) + 8 + n * 4;
+  ns.forEach((q, k) => {
+    const x = X(q.u), y = Y(q.z), ty = Y(el.z1) + 9 + k * 9, lx = X(uL) + 6 + k * 4, tw = ctx.measureText(q.text).width;
+    if (ty > y - 6) return;
+    ctx.fillStyle = "#111";
+    ctx.beginPath(); ctx.arc(x, y, 1.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, ty + 1.5); ctx.lineTo(tx + tw + 3, ty + 1.5); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.88)"; ctx.fillRect(tx - 1, ty - 6.5, tw + 3, 7.5);
+    ctx.fillStyle = "#111"; ctx.fillText(q.text, tx, ty);
+  });
+  ctx.restore();
+}
+
+/** Triángulo de pendiente sobre el tramo inclinado: 12 de avance y su elevación (EE.UU.) o 100 y el por ciento (México). */
+function pitchSymbols(ctx: CanvasRenderingContext2D, el: Elevation, X: Px, Y: Px) {
+  ctx.save();
+  ctx.font = `6.5px ${MONO}`; ctx.lineWidth = 0.5; ctx.strokeStyle = "#111"; ctx.fillStyle = "#111";
+  for (const q of el.pitches ?? []) {
+    // sobre un faldón que baja hacia la derecha: hipotenusa paralela y un poco por encima,
+    // avance arriba y elevación a la derecha
+    const L = Math.min(18, 28 / Math.max(q.tan, 0.01)), h = L * q.tan, cx = X(q.u), cy = Y(q.z) - 6, x = cx + L / 2, y = cy - h / 2;
+    const { rise, run } = pitchText(q.pitch);
+    ctx.beginPath(); ctx.moveTo(x - L, y); ctx.lineTo(x, y); ctx.lineTo(x, y + h); ctx.stroke();
+    ctx.textAlign = "center"; ctx.fillText(run, x - L / 2, y - 2);
+    ctx.textAlign = "left"; ctx.fillText(rise, x + 2, y + h / 2 + 2);
+  }
+  ctx.restore();
 }
 
 /**

@@ -4,7 +4,7 @@ import { dormerGeom } from "./dormers";
 import { foundation, foundationType, gradeLevel } from "./foundation";
 import { stairGeom } from "./stairs";
 import { wallType, type Hatch } from "./wallTypes";
-import { finishName, gableWall, outward, roofFinish, finish as finishById, type Finish } from "./finishes";
+import { fasciaOf, finishName, gableWall, gutterName, outward, roofFinish, roofTag, soffitOf, trimName, wallFinish, type Finish } from "./finishes";
 import type { OpeningKind, Project, Section } from "./model";
 
 /** Fachada vista desde ese punto cardinal (la planta tiene el norte arriba). */
@@ -22,7 +22,7 @@ export type FaceKind = "wall" | "glass" | "door" | "roof" | "slab" | "stair" | "
 export interface EFace {
   pts: { u: number; z: number }[]; depth: number; kind: FaceKind; cut?: boolean;
   /** Acabado de la cara vista (muros y faldones), para la trama y la etiqueta de material de las fachadas */
-  mat?: { hatch: Hatch | "tile"; name: string; finish?: Finish };
+  mat?: { hatch: Hatch | "tile"; name: string; finish?: Finish; /** Rótulo más completo que el nombre (cubiertas: tipo y pendiente) */ tag?: string };
   /** Puerta o ventana que llena la cara, para dibujar su despiece y cómo abre */
   op?: { kind: OpeningKind; style?: string };
 }
@@ -37,6 +37,10 @@ export interface Elevation {
   tops: { tag: "N.L.A." | "Cumbrera" | "Pretil"; elev: number }[];
   /** Cota del terreno (0, salvo con piso de madera: crawl space, pilares o sótano, donde asoma la cimentación) */
   grade: number;
+  /** Notas de los remates del alero (fascia, plafón, canalón) con el punto al que apunta su directriz */
+  notes?: { u: number; z: number; text: string }[];
+  /** Tramos inclinados vistos de las cubiertas (limatesas, aleros de hastial) para el símbolo de pendiente */
+  pitches?: { u: number; z: number; tan: number; pitch: number }[];
 }
 
 type P3 = { x: number; y: number; z: number };
@@ -84,6 +88,7 @@ function project(p: Project, fr: Frame): Elevation {
   const ahead = (q: Pt) => (q.x - fr.o.x) * fr.v.x + (q.y - fr.o.y) * fr.v.y;
   const faces: EFace[] = [];
   const tops: Elevation["tops"] = [];
+  const notes: NonNullable<Elevation["notes"]> = [], pitches: NonNullable<Elevation["pitches"]> = [];
   /** nudge acerca la cara al observador para que gane a la que tiene justo detrás. */
   const face = (ps: P3[], kind: FaceKind, nudge = 0, mat?: EFace["mat"], op?: EFace["op"]) => {
     if (fr.cut) ps = clip(ps, ahead);
@@ -151,7 +156,7 @@ function project(p: Project, fr: Frame): Elevation {
       const h = w.thick / 2, H = w.height, { L, ux, uy } = dir(w), e0 = endExt(lv, w, 0), e1 = endExt(lv, w, 1), a = -e0, b = L + e1;
       const wt = wallType(w.type), mat = { hatch: wt.hatch, name: wt.material };
       // el revestimiento va por la cara exterior; la interior, sin trama (es el acabado de dentro)
-      const fin = finishById(w.finish), out = fin ? outward(lv.walls, w) : 0, ext = fin && { hatch: "solid" as const, name: finishName(fin), finish: fin };
+      const fin = wallFinish(w), out = fin ? outward(lv.walls, w) : 0, ext = fin && { hatch: "solid" as const, name: finishName(fin), finish: fin };
       const side = (n: number, kind: FaceKind, s0: number, s1: number, z0: number, z1: number, nudge = 0, op?: EFace["op"]) => {
         const p0 = loc(w, s0, n), p1 = loc(w, s1, n);
         face([{ ...p0, z: z0 }, { ...p1, z: z0 }, { ...p1, z: z1 }, { ...p0, z: z1 }], kind, nudge, kind === "wall" ? (ext ? (Math.sign(n) === out ? ext : undefined) : mat) : undefined, op);
@@ -183,11 +188,30 @@ function project(p: Project, fr: Frame): Elevation {
     }
     for (const r of lv.roofs) {
       const g = roofGeom(r);
-      const rf = roofFinish(r), tile = rf && { hatch: "tile" as const, name: finishName(rf), finish: rf };
+      const rf = roofFinish(r), tile = rf && { hatch: "tile" as const, name: finishName(rf), finish: rf, tag: roofTag(r, rf) };
+      if (!fr.cut && r.kind !== "flat") {
+        // remates del alero: apuntan a la esquina izquierda del alero, la fascia en su canto y el plafón debajo
+        const tan = Math.tan((Math.max(0, Math.min(75, r.pitch)) * Math.PI) / 180), lift = r.thick / Math.cos(Math.atan(tan));
+        const us = g.outline.map((q) => view(q).u), uL = Math.min(...us), zE = e + r.base - r.overhang * tan;
+        notes.push({ u: uL, z: zE + lift / 2, text: trimName(fasciaOf(r)) });
+        if (r.overhang > 0.05) notes.push({ u: uL + Math.min(0.4, r.overhang * 0.6), z: zE - 0.02, text: trimName(soffitOf(r)) });
+        notes.push({ u: uL + 0.02, z: zE - 0.06, text: gutterName() });
+        // el tramo inclinado visto más a la derecha que baja hacia la derecha (alero del hastial o limatesa);
+        // a la izquierda van las notas del alero
+        let best: { u: number; z: number } | null = null;
+        for (const f of g.faces) f.forEach((a, i) => {
+          const b = f[(i + 1) % f.length], A = { u: view(a).u, z: e + a.z }, B = { u: view(b).u, z: e + b.z };
+          const [P, Q] = A.u < B.u ? [A, B] : [B, A], du = Q.u - P.u;
+          if (du < 0.4 || Math.abs((P.z - Q.z) / du - tan) > 0.03 * Math.max(1, tan)) return;
+          const m = { u: (P.u + Q.u) / 2, z: (P.z + Q.z) / 2 };
+          if (!best || m.u > best.u) best = m;
+        });
+        if (best) pitches.push({ ...(best as { u: number; z: number }), tan, pitch: r.pitch });
+      }
       for (const f of g.faces) face(f.map((q) => ({ ...q, z: e + q.z })), "roof", 0, tile);
       for (const f of g.gables) {
         // el hastial lleva el acabado del muro sobre el que se levanta
-        const w = gableWall(lv.walls, f), fin = finishById(w?.finish);
+        const w = gableWall(lv.walls, f), fin = wallFinish(w);
         face(f.map((q) => ({ ...q, z: e + q.z })), "wall", 0, fin ? { hatch: "solid", name: finishName(fin), finish: fin } : w ? { hatch: wallType(w.type).hatch, name: wallType(w.type).material } : undefined);
       }
       // buhardillas: techo con el material de la cubierta, frente y costados de muro y la ventana
@@ -242,7 +266,11 @@ function project(p: Project, fr: Frame): Elevation {
   const seen = new Set<string>();
   // en un corte, la cumbrera que queda detrás del observador no se ve
   const top = tops.filter((t) => { const k = `${t.tag}${t.elev.toFixed(2)}`; if (seen.has(k) || t.elev > z1 + 0.01) return false; seen.add(k); return true; });
-  return { faces, u0, u1, z0: Math.min(z0, grade), z1, levels: p.levels.map((l) => ({ name: l.name, elev: l.elev })), tops: top, grade };
+  // una nota por texto, en el alero más a la izquierda; un símbolo de pendiente por pendiente
+  const nb = new Map<string, (typeof notes)[number]>(), pb = new Map<number, (typeof pitches)[number]>();
+  for (const n of notes) if (!nb.has(n.text) || n.u < nb.get(n.text)!.u) nb.set(n.text, n);
+  for (const q of pitches) { const k = Math.round(q.pitch * 10); if (!pb.has(k) || q.u > pb.get(k)!.u) pb.set(k, q); }
+  return { faces, u0, u1, z0: Math.min(z0, grade), z1, levels: p.levels.map((l) => ({ name: l.name, elev: l.elev })), tops: top, grade, notes: [...nb.values()], pitches: [...pb.values()] };
 }
 
 /** Recorta un polígono 3D por el semiespacio f >= 0 (Sutherland–Hodgman). */
