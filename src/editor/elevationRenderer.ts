@@ -3,6 +3,7 @@ import { fmtDim, fmtElev, imperial } from "../core/units";
 import { elevationDims, type EFace, type Elevation, type FaceKind } from "../core/elevation";
 import { elevationLines } from "../core/openingStyles";
 import { pitchText } from "../core/finishes";
+import { pen } from "../core/pens";
 
 const FILL: Record<FaceKind, string> = {
   wall: "#ffffff", glass: "#dfe8ee", door: "#efe7dc", roof: "#e6e6e6", slab: "#d4d4d4", stair: "#ece8e0", furn: "#f4f4f4", cut: "#2b2b2b", trim: "#ffffff",
@@ -26,6 +27,12 @@ export function drawElevation(ctx: CanvasRenderingContext2D, el: Elevation, ox: 
   const X = (u: number) => ox + (u - el.u0) * s, Y = (z: number) => oy - (z - el.z0) * s;
   ctx.save();
   ctx.lineJoin = "round";
+  // plumillas: lo cortado, la más gruesa; las caras vistas, más finas cuanto más lejos del plano de fachada
+  // (o del corte); carpinterías y remates, finas
+  const seen = el.faces.filter((f) => !f.cut && (f.kind === "wall" || f.kind === "roof"));
+  const front = seen.length ? Math.max(...seen.map((f) => f.depth)) : 0;
+  const faceLw = (f: EFace) => f.cut ? pen("light") : f.kind === "trim" || f.kind === "glass" || f.kind === "door" || f.kind === "furn" ? pen("fine")
+    : f.depth > front - 1.5 ? pen("medium") : pen("light");
   const paint = (f: Elevation["faces"][number]) => {
     ctx.beginPath();
     f.pts.forEach((q, i) => (i ? ctx.lineTo(X(q.u), Y(q.z)) : ctx.moveTo(X(q.u), Y(q.z))));
@@ -39,12 +46,20 @@ export function drawElevation(ctx: CanvasRenderingContext2D, el: Elevation, ox: 
       f.pts.forEach((q, i) => (i ? ctx.lineTo(X(q.u), Y(q.z)) : ctx.moveTo(X(q.u), Y(q.z))));
       ctx.closePath();
     }
-    ctx.strokeStyle = f.kind === "cut" ? FILL.cut : "#1a1a1a"; ctx.lineWidth = f.cut ? 0.9 : f.kind === "trim" ? 0.45 : f.kind === "glass" || f.kind === "door" || f.kind === "furn" ? 0.5 : 0.7; ctx.stroke();
+    ctx.strokeStyle = f.kind === "cut" ? FILL.cut : "#1a1a1a"; ctx.lineWidth = faceLw(f); ctx.stroke();
     if (f.op && !f.cut) carpentry(ctx, f, X, Y);
   };
   const ent = opts.entourage ? placeEntourage(el) : [];
   // árboles detrás del edificio
   if (ent.length) drawEntourage(ctx, ent, "back", X, Y, s);
+  // contorno del edificio contra el cielo: todas las caras vistas con un trazo grueso antes de pintarlas;
+  // al pintarlas encima solo queda la mitad de fuera del trazo en el borde del conjunto
+  ctx.strokeStyle = "#111"; ctx.lineWidth = 2 * pen("heavy");
+  for (const f of el.faces) if (!f.cut) {
+    ctx.beginPath();
+    f.pts.forEach((q, i) => (i ? ctx.lineTo(X(q.u), Y(q.z)) : ctx.moveTo(X(q.u), Y(q.z))));
+    ctx.closePath(); ctx.stroke();
+  }
   // primero lo que se ve más allá; lo cortado va encima del terreno
   for (const f of el.faces) if (!f.cut) paint(f);
   // terreno: tapa lo que queda bajo la rasante y se marca con línea gruesa
@@ -53,7 +68,7 @@ export function drawElevation(ctx: CanvasRenderingContext2D, el: Elevation, ox: 
   for (const f of el.faces) if (f.cut) paint(f);
   // personas y auto delante, de pie sobre el terreno o el piso
   if (ent.length) drawEntourage(ctx, ent, "front", X, Y, s);
-  ctx.beginPath(); ctx.moveTo(g0, gy); ctx.lineTo(g1, gy); ctx.strokeStyle = "#111"; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(g0, gy); ctx.lineTo(g1, gy); ctx.strokeStyle = "#111"; ctx.lineWidth = pen("xbold"); ctx.stroke();
   // niveles a la derecha: N.P.T. de cada planta y la coronación (azotea o cumbrera)
   ctx.font = `7px ${MONO}`; ctx.fillStyle = "#111"; ctx.strokeStyle = "#111";
   const us = imperial(), placed: number[] = [];
@@ -134,7 +149,7 @@ function carpentry(ctx: CanvasRenderingContext2D, f: EFace, X: Px, Y: Px) {
   let u0 = Infinity, u1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const q of f.pts) { u0 = Math.min(u0, q.u); u1 = Math.max(u1, q.u); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
   ctx.save();
-  ctx.lineWidth = 0.4; ctx.strokeStyle = "#333";
+  ctx.lineWidth = pen("hair"); ctx.strokeStyle = "#333";
   for (const l of elevationLines(f.op!)) {
     ctx.beginPath(); ctx.setLineDash(l.dash ? [3, 2] : []);
     l.pts.forEach(([u, v], i) => { const x = X(u0 + u * (u1 - u0)), y = Y(z0 + v * (z1 - z0)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
