@@ -16,6 +16,8 @@ import { RC } from "../core/rooms";
 import { openingSymbol } from "../core/openingStyles";
 import { outward } from "../core/finishes";
 import { wallType, type Hatch } from "../core/wallTypes";
+import { pen } from "../core/pens";
+import { perimeterWalls } from "../core/permit";
 import { DISC_LAYER, type Editor, type SelType } from "./Editor";
 
 export type PlanColors = Record<
@@ -207,7 +209,7 @@ export function drawPlan(ctx: CanvasRenderingContext2D, ed: Editor, C: PlanColor
   // mobiliario, bajo los muros
   if (ed.vis.mobiliario) for (const f of m.furniture) {
     const hl = isSel("furniture", f.id) || (hover?.type === "furniture" && hover.id === f.id);
-    strokes(furnitureStrokes(f), hl ? C.accent : C.anno, hl ? 1.6 : 0.9, C["plan-bg"]);
+    strokes(furnitureStrokes(f), hl ? C.accent : C.anno, hl ? 1.6 : pen("fine"), C["plan-bg"]);
   }
 
   // muros
@@ -220,8 +222,10 @@ export function drawPlan(ctx: CanvasRenderingContext2D, ed: Editor, C: PlanColor
   if (ed.vis.muros) {
     const parts = m.walls.map((w) => { const h = w.thick / 2; return { w, polys: pieces(m, w).solids.map(([a, b]) => quad(w, a, b, -h, h)) }; });
     // primero el contorno grueso de todos y luego el relleno encima: así las juntas entre muros
-    // quedan tapadas y solo se ve la mitad exterior del trazo
-    for (const { polys } of parts) for (const q of polys) poly(q, null, C.wall, 2);
+    // quedan tapadas y solo se ve la mitad exterior del trazo (por eso el doble de la plumilla).
+    // Los muros de fachada, con la plumilla más gruesa; los interiores, una menos; los tabiques delgados, media
+    const outer = perimeterWalls(m.walls), wallPen = (w: Wall) => 2 * pen(outer.has(w.id) ? "bold" : w.thick < 0.1 ? "medium" : "heavy");
+    for (const { w, polys } of [...parts].sort((a, b) => wallPen(a.w) - wallPen(b.w))) for (const q of polys) poly(q, null, C.wall, wallPen(w));
     for (const { w, polys } of parts) hatchWall(ctx, ed, polys, wallType(w.type).hatch, C);
     for (const { w, polys } of parts) {
       const hl = isSel("wall", w.id) || (hover?.type === "wall" && hover.id === w.id);
@@ -254,23 +258,24 @@ export function drawPlan(ctx: CanvasRenderingContext2D, ed: Editor, C: PlanColor
       ctx.beginPath();
       k.pts.forEach((q, i) => { const s = toS(q.x, q.y); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); });
       ctx.setLineDash(k.kind === "swing" ? [4, 3] : []);
-      ctx.strokeStyle = col; ctx.lineWidth = k.kind === "leaf" ? 2 : k.kind === "frame" ? 1.2 : 1; ctx.stroke();
+      // hoja y marco con plumilla media, el abatimiento fino y el vidrio y el antepecho ligeros
+      ctx.strokeStyle = col; ctx.lineWidth = k.kind === "leaf" || k.kind === "frame" ? pen("medium") : k.kind === "swing" ? pen("fine") : pen("light"); ctx.stroke();
     }
     ctx.setLineDash([]);
   }
 
   if (ed.vis.anot) for (const l of m.lines) {
     const hl = isSel("line", l.id) || (hover?.type === "line" && hover.id === l.id);
-    seg({ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }, hl ? C.accent : C.anno, hl ? 2.5 : 1.2);
+    seg({ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }, hl ? C.accent : C.anno, hl ? 2.5 : pen("light"));
   }
   if (ed.vis.escaleras) for (const st of m.stairs) {
     const hl = isSel("stair", st.id) || (hover?.type === "stair" && hover.id === st.id);
-    drawStair(ctx, ed, st, hl ? C.accent : C.fg, hl ? 2 : 1);
+    drawStair(ctx, ed, st, hl ? C.accent : C.fg, hl ? 2 : pen("light"));
   }
   // columnas: sección cortada, rellena como el muro
   if (ed.vis.columnas) for (const c of m.columns) {
     const hl = isSel("column", c.id) || (hover?.type === "column" && hover.id === c.id);
-    drawColumn(ctx, ed, c, hl ? C.accent : C.wall, hl ? 2 : 1);
+    drawColumn(ctx, ed, c, hl ? C.accent : C.wall, hl ? 2 : pen("bold"));
   }
   if (ed.vis.cubiertas) for (const r of m.roofs) {
     const hl = isSel("roof", r.id) || (hover?.type === "roof" && hover.id === r.id);
@@ -804,7 +809,7 @@ function drawStair(ctx: CanvasRenderingContext2D, ed: Editor, st: Stair, col: st
   if (g.L < 1e-6) return;
   ctx.strokeStyle = col; ctx.lineWidth = lw;
   path(ctx, ed, g.outline, true);
-  ctx.lineWidth = 1;
+  ctx.lineWidth = Math.min(lw, pen("fine"));
   for (const pc of g.pieces) path(ctx, ed, pc.pts, true);
   // línea de huella: de arranque a llegada, con punto al inicio y flecha al final
   const ps = g.path, a = ps[0], b = ps[ps.length - 1], c = ps[ps.length - 2];
@@ -930,7 +935,7 @@ function hatchWall(ctx: CanvasRenderingContext2D, ed: Editor, polys: Pt[][], hat
     for (let k = Math.floor((dirn > 0 ? x0 + y0 : x0 - y1) / step) * step; k <= (dirn > 0 ? x1 + y1 : x1 - y0); k += step) {
       if (dirn > 0) { ctx.moveTo(k - y0, y0); ctx.lineTo(k - y1, y1); } else { ctx.moveTo(k + y0, y0); ctx.lineTo(k + y1, y1); }
     }
-    ctx.strokeStyle = C.wall; ctx.lineWidth = 0.6; ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = C.wall; ctx.lineWidth = pen("hair"); ctx.stroke(); ctx.setLineDash([]);
   };
   if (hatch === "brick") lines(4, 1);
   else if (hatch === "block") { lines(6, 1); lines(6, -1); }
