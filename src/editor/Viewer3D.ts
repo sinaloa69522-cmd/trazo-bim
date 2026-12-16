@@ -19,6 +19,7 @@ import { grass, pavingMaterial, SKY, skyDome, skyEnvironment, tree, treeSpots } 
 import { IN } from "../core/units";
 import { sunVector } from "../core/sun";
 import { retainingWalls, terrainModel, type TerrainModel } from "../core/terrain";
+import { traceScene } from "./traceScene";
 import { BODY, collide, EYE, floorAt, walkStart } from "./walk";
 
 /** Block de concreto (CMU) de la cimentación: piezas de 16" × 8" a hueso. */
@@ -58,6 +59,14 @@ export class Viewer3D {
   private realistic = true;
   private sky = skyDome();
   private env?: THREE.Texture;
+  /** Render fotorrealista por trazado de rayos (three-gpu-pathtracer), cargado la primera vez que se usa. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private pt: any = null;
+  private rendering = false;
+  private ptSky: THREE.Texture | null = null;
+  private saved: { bg: THREE.Scene["background"]; env: THREE.Scene["environment"]; fog: THREE.Scene["fog"] } | null = null;
+  /** Muestras acumuladas del render (null al salir de él). */
+  onRender?: (samples: number | null) => void;
   private dirty = true;
   private raf = 0;
   private timer = 0;
@@ -263,6 +272,13 @@ export class Viewer3D {
       this.raf = requestAnimationFrame(loop);
       const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
       if (this.walk) this.walkStep(dt);
+      // render: cada cuadro suma una muestra; al mover la cámara vuelve a empezar
+      if (this.rendering && this.pt) {
+        if (this.ctl.update()) this.pt.updateCamera();
+        this.pt.renderSample();
+        this.onRender?.(Math.floor(this.pt.samples));
+        return;
+      }
       if ((!this.walk && this.ctl.update()) || this.dirty) { this.dirty = false; this.sky.position.copy(this.cam.position); this.ren.render(this.scene, this.cam); }
     };
     loop();
@@ -270,6 +286,7 @@ export class Viewer3D {
 
   dispose() {
     this.stopWalk();
+    this.pt?.dispose();
     cancelAnimationFrame(this.raf);
     clearTimeout(this.timer);
     this.unsub();
@@ -295,6 +312,13 @@ export class Viewer3D {
   snapshot(width = 3200): Blob | null {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return null;
+    if (this.rendering && this.pt) {
+      // el render tal como va: se vuelve a dibujar y se lee en el mismo paso
+      this.pt.renderSample();
+      const url = this.ren.domElement.toDataURL("image/png"), bin = atob(url.slice(url.indexOf(",") + 1)), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: "image/png" });
+    }
     const gl = this.ren.getContext();
     const maxDim = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, 8192);
     const ratio = Math.max(1, Math.min(width / w, maxDim / Math.max(w, h)));
@@ -315,6 +339,7 @@ export class Viewer3D {
   isRealistic() { return this.realistic; }
   setRealistic(on: boolean) {
     if (on === this.realistic) return;
+    if (!on && this.rendering) this.stopRender();
     this.realistic = on;
     this.look();
     this.build();
@@ -407,7 +432,68 @@ export class Viewer3D {
     if (this.sunArgs) this.placeSun(...this.sunArgs);
   }
 
-  schedule() { clearTimeout(this.timer); this.timer = window.setTimeout(() => this.build(), 60); }
+  schedule() { clearTimeout(this.timer); this.timer = window.setTimeout(() => { if (this.rendering) this.stopRender(); this.build(); }, 60); }
+
+  isRendering() { return this.rendering; }
+  /**
+   * Render fotorrealista: trazado de rayos con luz del cielo y del sol, rebotes de luz, sombras y reflejos
+   * reales. Se va afinando cuadro a cuadro; la imagen se guarda con «Imagen».
+   */
+  async startRender() {
+    if (this.rendering) return;
+    if (this.walk) this.stopWalk();
+    if (!this.realistic) this.setRealistic(true);
+    this.onRender?.(0);
+    const { WebGLPathTracer, ProceduralEquirectTexture } = await import("three-gpu-pathtracer");
+    if (!this.pt) {
+      this.pt = new WebGLPathTracer(this.ren);
+      this.pt.bounces = 5;
+      this.pt.filterGlossyFactor = 0.5;
+      this.pt.tiles.set(2, 2);
+      this.pt.minSamples = 1;
+      this.pt.renderDelay = 0;
+      this.pt.fadeDuration = 250;
+      this.pt.dynamicLowRes = true;
+    }
+    if (!this.ptSky) {
+      // cielo para el trazado: el mismo degradado de la vista realista (lineal) y el suelo oscuro
+      const sky = new ProceduralEquirectTexture(256, 128), d = new THREE.Vector3();
+      const top = SKY.top.clone(), hor = SKY.horizon.clone(), gnd = SKY.ground.clone().multiplyScalar(0.6);
+      sky.generationCallback = (polar: THREE.Spherical, _uv: THREE.Vector2, _c: THREE.Vector2, col: THREE.Color) => {
+        d.setFromSpherical(polar);
+        if (d.y >= 0) col.lerpColors(hor, top, Math.pow(Math.min(1, d.y * 2.5), 0.55));
+        else col.lerpColors(hor, gnd, Math.min(1, -d.y * 6));
+      };
+      sky.update();
+      this.ptSky = sky;
+    }
+    this.saved = { bg: this.scene.background, env: this.scene.environment, fog: this.scene.fog };
+    await new Promise((r) => setTimeout(r, 30)); // deja pintar el aviso antes del trabajo pesado
+    this.sky.visible = false; // el cielo del trazado es el mapa de entorno, no la cúpula
+    this.disposeTrace();
+    const ts = this.traced = traceScene(this.scene);
+    this.sky.visible = true;
+    ts.background = ts.environment = this.ptSky;
+    this.pt.setScene(ts, this.cam);
+    this.rendering = true;
+  }
+  private traced: THREE.Scene | null = null;
+  private disposeTrace() {
+    this.traced?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.traced = null;
+  }
+  stopRender() {
+    if (!this.saved) return;
+    this.rendering = false;
+    this.disposeTrace();
+    this.scene.background = this.saved.bg;
+    this.scene.environment = this.saved.env;
+    this.scene.fog = this.saved.fog;
+    this.saved = null;
+    this.look();
+    this.dirty = true;
+    this.onRender?.(null);
+  }
 
   build() {
     const { project, vis, active } = this.ed;
@@ -808,6 +894,7 @@ export class Viewer3D {
 
   /** Entra a la casa a la altura de los ojos: teclas WASD o flechas, arrastrar para mirar, Esc para salir. */
   startWalk() {
+    if (this.rendering) this.stopRender();
     if (this.walk) return;
     const { project, active } = this.ed, lv = project.levels[active], b = projectBounds(this.ed);
     const st = walkStart(lv, { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });

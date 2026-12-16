@@ -312,6 +312,7 @@ export function App() {
               <button className="btn" onClick={() => view3d.current?.fit()}>Encuadrar</button>
               <button className={`btn${sun3d ? " on" : ""}`} aria-pressed={sun3d} title="Estudio de sol y sombras: latitud, fecha y hora" onClick={() => setSun3d(!sun3d)}>Sol</button>
               <button className="btn" title="Caminar dentro de la casa a la altura de los ojos, por el nivel activo" onClick={() => view3d.current?.walk()}>Recorrido</button>
+              <button className="btn" title="Render fotorrealista por trazado de rayos: luz del cielo y del sol, rebotes de luz, sombras suaves y reflejos reales. Se afina solo mientras no muevas la cámara" onClick={() => view3d.current?.render()}>Render</button>
               <button className="btn" title="Guarda una imagen PNG en alta resolución (3200 px de ancho) de lo que se ve en el 3D" onClick={exportImage}>Imagen</button>
             </div>
             {ed.framing && <FramingLegend ed={ed} />}
