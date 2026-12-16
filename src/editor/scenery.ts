@@ -493,3 +493,23 @@ export function grassTufts(cx: number, cz: number, radius: number, skip: (x: num
   m.receiveShadow = true;
   return m;
 }
+
+let grain: THREE.CanvasTexture | null = null;
+/** Veta de madera en grises (se multiplica por el color de la puerta). */
+export function woodGrain() {
+  if (grain) return grain;
+  const W = 128, H = 512, cv = document.createElement("canvas"), R = rng(71);
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d")!;
+  g.fillStyle = "#e6e6e6"; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 160; i++) {
+    let x = R() * W; const v = 150 + R() * 100;
+    g.strokeStyle = `rgba(${v},${v},${v},${0.25 + R() * 0.4})`; g.lineWidth = 0.6 + R() * 2.2;
+    g.beginPath(); g.moveTo(x, 0);
+    for (let y = 0; y <= H; y += 16) { x += (R() - 0.5) * 2.4; g.lineTo(x, y); }
+    g.stroke();
+  }
+  grain = new THREE.CanvasTexture(cv);
+  grain.colorSpace = THREE.SRGBColorSpace;
+  return grain;
+}

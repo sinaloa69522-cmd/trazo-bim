@@ -10,7 +10,7 @@ import type { Level, Opening, Roof, Wall } from "../core/model";
 import { openingStyle } from "../core/openingStyles";
 import { dormerGeom } from "../core/dormers";
 import { finish, gableWall, outward, roofFinish, ROOFINGS, wallFinish, type Finish } from "../core/finishes";
-import { finishTile, shade } from "./finishTextures";
+import { finishNormal, finishTile, shade } from "./finishTextures";
 import { framing, MEMBER_COLOR, type Member } from "../core/framing";
 import { foundation, gradeLevel, rimBottom } from "../core/foundation";
 import { deckBoxes, type Box } from "../core/decks";
@@ -20,6 +20,7 @@ import { IN } from "../core/units";
 import { sunVector } from "../core/sun";
 import { retainingWalls, terrainModel, type TerrainModel } from "../core/terrain";
 import { traceScene } from "./traceScene";
+import { woodGrain } from "./scenery";
 import { BODY, collide, EYE, floorAt, walkStart } from "./walk";
 
 /** Block de concreto (CMU) de la cimentación: piezas de 16" × 8" a hueso. */
@@ -95,6 +96,9 @@ export class Viewer3D {
     soffit: new THREE.MeshStandardMaterial({ color: 0xe4dfd5, roughness: 0.9, side: THREE.DoubleSide }),
     /** Canalón y bajadas de aluminio color bronce */
     gutter: new THREE.MeshStandardMaterial({ color: 0x6a5e52, roughness: 0.4, metalness: 0.2 }),
+    knob: new THREE.MeshStandardMaterial({ color: 0xc9b98c, roughness: 0.3, metalness: 1 }),
+    blind: new THREE.MeshStandardMaterial({ color: 0xece6da, roughness: 0.95 }),
+    doorGroove: new THREE.MeshStandardMaterial({ color: 0x4a2f1c, roughness: 0.8 }),
   };
 
   private mepMats = new Map<string, THREE.Material>();
@@ -117,8 +121,12 @@ export class Viewer3D {
       tex.anisotropy = 4;
       const metal = f.style === "seam" || f.style === "corr" || f.style === "panel";
       // las piezas de cubierta tienen relieve: la propia textura hace de mapa de alturas (las juntas oscuras se hunden)
-      const relief = ROOFINGS.some((r) => r.id === f.id) && f.style !== "membrane";
-      m = new THREE.MeshStandardMaterial({ map: tex, roughness: metal ? 0.45 : 0.9, metalness: metal ? 0.35 : 0, side: THREE.DoubleSide, ...(relief ? { bumpMap: tex, bumpScale: metal ? 1.5 : 4 } : {}) });
+      const roof = ROOFINGS.some((r) => r.id === f.id), relief = f.style !== "membrane";
+      // relieve con mapa de normales (lo usan también el render por trazado de rayos)
+      const nt = relief ? new THREE.CanvasTexture(finishNormal(f, roof ? 3 : 2.2)) : null;
+      if (nt) { nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.repeat.copy(tex.repeat); nt.anisotropy = 4; }
+      const vinyl = f.style === "lap" || f.style === "dutch" || f.style === "batten";
+      m = new THREE.MeshStandardMaterial({ map: tex, roughness: metal ? 0.45 : vinyl ? 0.62 : 0.9, metalness: metal ? 0.35 : 0, side: THREE.DoubleSide, ...(nt ? { normalMap: nt } : {}) });
       this.finMats.set(f.id, m);
     }
     return m;
@@ -129,8 +137,8 @@ export class Viewer3D {
    * a..b es el vano a lo largo del muro y top la altura del dintel sobre el nivel.
    */
   private carpentry(box: (w: Wall, sa: number, sb: number, z0: number, z1: number, th: number, mat: THREE.Material, edges?: boolean, ext?: undefined, n?: number) => void,
-    w: Wall, o: Opening, a: number, b: number, top: number, sel: boolean) {
-    const st = openingStyle(o).id, W = b - a, m = (a + b) / 2, t = w.thick;
+    w: Wall, o: Opening, a: number, b: number, top: number, sel: boolean, out: 1 | -1 = 1) {
+    const st = openingStyle(o).id, W = b - a, m = (a + b) / 2, t = w.thick, real = this.realistic && !sel;
     const leafM = sel ? this.mat.sel : this.mat.door, frameM = sel ? this.mat.sel : this.mat.frame, glass = this.mat.glass;
     /** Hoja acristalada: bastidor de ancho fw y vidrio dentro. */
     const glazed = (sa: number, sb: number, z0: number, z1: number, th: number, fw = 0.06, n = 0, fm = frameM) => {
@@ -138,10 +146,28 @@ export class Viewer3D {
       box(w, sa, sa + fw, z0 + fw, z1 - fw, th, fm, false, undefined, n); box(w, sb - fw, sb, z0 + fw, z1 - fw, th, fm, false, undefined, n);
       box(w, sa + fw, sb - fw, z0 + fw, z1 - fw, th * 0.4, glass, false, undefined, n);
     };
-    const leaf = (sa: number, sb: number, z0 = 0, z1 = top - 0.02) => box(w, sa, sb, z0, z1, 0.045, leafM);
+    /** Hoja de puerta; en la vista realista con tableros en relieve en las dos caras y manija. */
+    const leaf = (sa: number, sb: number, z0 = 0, z1 = top - 0.02, knob = true) => {
+      box(w, sa, sb, z0, z1, 0.045, leafM);
+      if (!real || sb - sa < 0.3) return;
+      const st = Math.min(0.12, (sb - sa) * 0.16), H = z1 - z0, cols = sb - sa > 0.55 ? 2 : 1, cw = (sb - sa - st * (cols + 1)) / cols;
+      // tres filas de tableros (alto, mediano y bajo) como en una puerta de seis tableros
+      const rows = H > 1.4 ? [[0.62, 0.9], [0.36, 0.58], [0.06, 0.32]] : [[0.1, 0.9]];
+      for (const [r0, r1] of rows) for (let c = 0; c < cols; c++) {
+        const x0 = sa + st + c * (cw + st);
+        // ranura en sombra alrededor y tablero en relieve al centro
+        box(w, x0, x0 + cw, z0 + H * r0, z0 + H * r1, 0.053, this.mat.doorGroove, false);
+        box(w, x0 + 0.018, x0 + cw - 0.018, z0 + H * r0 + 0.018, z0 + H * r1 - 0.018, 0.071, leafM, false);
+      }
+      if (knob) {
+        const k = o.flip ? sa + 0.07 : sb - 0.07, hz = Math.min(0.95, z0 + H * 0.47);
+        box(w, k - 0.03, k + 0.03, hz - 0.03, hz + 0.03, 0.17, this.mat.knob, false);
+        box(w, k - 0.025, k + 0.025, hz - 0.07, hz + 0.07, 0.06, this.mat.knob, false);
+      }
+    };
     if (o.kind === "door") {
       switch (st) {
-        case "double": leaf(a + 0.02, m - 0.005); leaf(m + 0.005, b - 0.02); break;
+        case "double": leaf(a + 0.02, m - 0.005, 0, top - 0.02, false); leaf(m + 0.005, b - 0.02); break;
         case "french": glazed(a + 0.02, m - 0.005, 0, top - 0.02, 0.045, 0.1, 0, leafM); glazed(m + 0.005, b - 0.02, 0, top - 0.02, 0.045, 0.1, 0, leafM); break;
         case "entry": {
           const side = Math.min(0.36, W * 0.22);
@@ -150,8 +176,8 @@ export class Viewer3D {
           break;
         }
         case "slider": glazed(a, m + 0.05, 0, top, 0.05, 0.06, -0.03); glazed(m - 0.05, b, 0, top, 0.05, 0.06, 0.03); break;
-        case "bifold": for (let i = 0; i < 4; i++) leaf(a + 0.01 + (i * W) / 4, a + ((i + 1) * W) / 4 - 0.006); break;
-        case "dutch": leaf(a + 0.02, b - 0.02, 0, top * 0.5 - 0.008); leaf(a + 0.02, b - 0.02, top * 0.5 + 0.008); break;
+        case "bifold": for (let i = 0; i < 4; i++) leaf(a + 0.01 + (i * W) / 4, a + ((i + 1) * W) / 4 - 0.006, 0, top - 0.02, false); break;
+        case "dutch": leaf(a + 0.02, b - 0.02, 0, top * 0.5 - 0.008); leaf(a + 0.02, b - 0.02, top * 0.5 + 0.008, top - 0.02, false); break;
         case "barn": {
           const sd = o.flip ? -1 : 1;
           box(w, a - 0.05, b + 0.05, 0.01, top + 0.05, 0.04, leafM, true, undefined, sd * (t / 2 + 0.035));
@@ -180,6 +206,12 @@ export class Viewer3D {
     }
     box(w, a + fw, b - fw, z0 + fw, z1 - fw, 0.02, glass, false);
     const mid = (z0 + z1) / 2;
+    if (real) {
+      // persiana de tela por dentro, bajada a distinta altura en cada ventana, y repisa por fuera
+      const k = 0.15 + ((o.id * 37 + 11) % 40) / 100;
+      box(w, a + fw * 0.6, b - fw * 0.6, z1 - fw - (z1 - z0 - 2 * fw) * k, z1 - fw * 0.6, 0.012, this.mat.blind, false, undefined, -out * (th / 2 + 0.03));
+      if (z0 > 0.05) box(w, a - 0.04, b + 0.04, z0 - 0.045, z0, 0.07, this.mat.trim, false, undefined, out * (t / 2 + 0.01));
+    }
     if (st === "single-hung" || st === "double-hung") box(w, a + fw, b - fw, mid - 0.025, mid + 0.025, th, frameM, false);
     if (st === "slider" || st === "casement2") box(w, m - 0.025, m + 0.025, z0 + fw, z1 - fw, th, frameM, false);
     if (st === "awning" || st === "hopper" || st === "casement") {
@@ -252,6 +284,7 @@ export class Viewer3D {
     this.ren.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(this.ren.domElement);
     this.ctl = new OrbitControls(this.cam, this.ren.domElement);
+    if (import.meta.env.DEV) (window as unknown as { __v: Viewer3D }).__v = this; // para pruebas
     this.ctl.enableDamping = true;
     this.ctl.maxPolarAngle = Math.PI / 2.05;
     this.ctl.addEventListener("change", () => (this.dirty = true));
@@ -361,10 +394,16 @@ export class Viewer3D {
     this.sun.shadow.radius = r ? 3 : 1;
     // en la vista realista no se dibujan aristas: los muros se arman por piezas (junto a puertas y ventanas) y sus uniones se verían
     m.edge.visible = !r;
-    Object.assign(m.glass, r ? { opacity: 0.6, roughness: 0.04, metalness: 0.65, envMapIntensity: 1.4 } : { opacity: 0.35, roughness: 0.1, metalness: 0.1, envMapIntensity: 1 });
-    m.glass.color.set(r ? 0x5f7f92 : 0x8fc5e8);
-    m.frame.color.set(r ? 0x2e3236 : 0x40464a);
-    m.frame.metalness = r ? 0.5 : 0;
+    Object.assign(m.glass, r ? { opacity: 0.72, roughness: 0.02, metalness: 0.75, envMapIntensity: 1.6 } : { opacity: 0.35, roughness: 0.1, metalness: 0.1, envMapIntensity: 1 });
+    m.glass.color.set(r ? 0x3d4f5c : 0x8fc5e8);
+    m.glass.name = "glass";
+    // carpintería de vinilo blanco como en las casas de EE. UU.; la puerta con veta de madera
+    m.frame.color.set(r ? 0xf1efe9 : 0x40464a);
+    m.frame.metalness = 0;
+    m.frame.roughness = r ? 0.42 : 0.5;
+    m.door.map = r ? woodGrain() : null;
+    m.door.roughness = r ? 0.55 : 0.7;
+    m.door.needsUpdate = m.frame.needsUpdate = true;
     m.roof.envMapIntensity = r ? 0.5 : 1;
     if (!r) this.scene.fog = null;
     // estudio de sol: más débil y cálido cerca del horizonte; de noche solo la luz del cielo
@@ -855,7 +894,7 @@ export class Viewer3D {
           }
           if (o.kind === "door" ? vis.puertas : vis.ventanas) {
             const n0 = this.group.children.length;
-            this.carpentry(box, w, o, a, bb, top, om);
+            this.carpentry(box, w, o, a, bb, top, om, outward(m.walls, w));
             // en el recorrido las puertas se abren (se ocultan) al acercarse
             if (o.kind === "door") {
               const c = loc(w, (a + bb) / 2, 0), tag = { x: c.x, y: c.y, level: li };
