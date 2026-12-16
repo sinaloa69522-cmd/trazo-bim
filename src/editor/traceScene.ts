@@ -28,7 +28,9 @@ export function traceScene(src: THREE.Scene): THREE.Scene {
     const mats = mesh.material;
     if (!mats || (!Array.isArray(mats) && (mats as THREE.Material).type === "ShaderMaterial")) return;
     let g = (mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone());
-    for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") g.deleteAttribute(k);
+    const vc = !Array.isArray(mats) && (mats as THREE.MeshStandardMaterial).vertexColors;
+    for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && k !== "uv" && !(vc && k === "color")) g.deleteAttribute(k);
+    if (vc && !g.attributes.color) g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g.applyMatrix4(mesh.matrixWorld);
