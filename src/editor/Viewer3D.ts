@@ -15,7 +15,7 @@ import { framing, MEMBER_COLOR, type Member } from "../core/framing";
 import { foundation, gradeLevel, rimBottom } from "../core/foundation";
 import { deckBoxes, type Box } from "../core/decks";
 import type { Editor } from "./Editor";
-import { bush, bushSpots, farTreeSpots, grass, hillHeight, pavingMaterial, SKY, skyColor, skyDome, skyEnvironment, tintGround, tree, treeSpots } from "./scenery";
+import { bedSpots, grassTufts, mulchBed, bush, bushSpots, farTreeSpots, grass, hillHeight, pavingMaterial, SKY, skyColor, skyDome, skyEnvironment, tintGround, tree, treeSpots } from "./scenery";
 import { IN } from "../core/units";
 import { sunVector } from "../core/sun";
 import { retainingWalls, terrainModel, type TerrainModel } from "../core/terrain";
@@ -726,8 +726,13 @@ export class Viewer3D {
       if (!tm) this.group.add(grass(this.ren, cx, cz, gl - 0.03, Math.max(400, span * 20), clear));
       if (project.entourage !== false) {
         treeSpots(b.x0, b.y0, b.x1, b.y1).forEach((t, i) => this.group.add(tree(t.x, t.z, gl + (tm ? tm.at({ x: t.x, y: t.z }) : 0), t.h, i * 101 + 7)));
+        const ground = (x: number, z: number) => gl - 0.03 + (tm ? tm.at({ x, y: z }) : hillHeight(x, z, cx, cz, clear));
+        const beds = bedSpots(b.x0, b.y0, b.x1, b.y1);
+        beds.forEach((d) => this.group.add(mulchBed(d.x, d.z, ground(d.x, d.z) + 0.012, d.r)));
+        const onPad = (x: number, z: number) => (x > b.x0 - 0.05 && x < b.x1 + 0.05 && z > b.y0 - 0.05 && z < b.y1 + 0.05) || beds.some((d) => Math.hypot(x - d.x, z - d.z) < d.r * 1.02);
+        this.group.add(grassTufts(cx, cz, Math.min(clear, span + 16), onPad, ground));
         bushSpots(b.x0, b.y0, b.x1, b.y1).forEach((t, i) => this.group.add(bush(t.x, t.z, gl - 0.03 + (tm ? tm.at({ x: t.x, y: t.z }) : 0), t.s, i * 37 + 3)));
-        if (!tm) farTreeSpots(cx, cz, clear + 8).forEach((t, i) => this.group.add(tree(t.x, t.z, gl - 0.3 + hillHeight(t.x, t.z, cx, cz, clear), t.h, i * 53 + 11, 0.55)));
+        if (!tm) farTreeSpots(cx, cz, clear + 8).forEach((t, i) => this.group.add(tree(t.x, t.z, gl - 0.3 + hillHeight(t.x, t.z, cx, cz, clear), t.h, i * 53 + 11, 0.8)));
       }
       this.scene.fog = new THREE.Fog(SKY.horizon, span * 3, span * 14);
     } else this.scene.fog = null;
