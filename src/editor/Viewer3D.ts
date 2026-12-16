@@ -15,7 +15,7 @@ import { framing, MEMBER_COLOR, type Member } from "../core/framing";
 import { foundation, gradeLevel, rimBottom } from "../core/foundation";
 import { deckBoxes, type Box } from "../core/decks";
 import type { Editor } from "./Editor";
-import { grass, pavingMaterial, SKY, skyDome, skyEnvironment, tree, treeSpots } from "./scenery";
+import { bush, bushSpots, farTreeSpots, grass, hillHeight, pavingMaterial, SKY, skyColor, skyDome, skyEnvironment, tintGround, tree, treeSpots } from "./scenery";
 import { IN } from "../core/units";
 import { sunVector } from "../core/sun";
 import { retainingWalls, terrainModel, type TerrainModel } from "../core/terrain";
@@ -402,6 +402,7 @@ export class Viewer3D {
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
+    tintGround(g);
     const gm = grass(this.ren, cx, cz, 0, size), mat = real ? (gm.material as THREE.Material) : this.mat.floor;
     gm.geometry.dispose();
     const ground = new THREE.Mesh(g, mat);
@@ -457,13 +458,8 @@ export class Viewer3D {
     }
     if (!this.ptSky) {
       // cielo para el trazado: el mismo degradado de la vista realista (lineal) y el suelo oscuro
-      const sky = new ProceduralEquirectTexture(256, 128), d = new THREE.Vector3();
-      const top = SKY.top.clone(), hor = SKY.horizon.clone(), gnd = SKY.ground.clone().multiplyScalar(0.6);
-      sky.generationCallback = (polar: THREE.Spherical, _uv: THREE.Vector2, _c: THREE.Vector2, col: THREE.Color) => {
-        d.setFromSpherical(polar);
-        if (d.y >= 0) col.lerpColors(hor, top, Math.pow(Math.min(1, d.y * 2.5), 0.55));
-        else col.lerpColors(hor, gnd, Math.min(1, -d.y * 6));
-      };
+      const sky = new ProceduralEquirectTexture(1024, 512), d = new THREE.Vector3();
+      sky.generationCallback = (polar: THREE.Spherical, _uv: THREE.Vector2, _c: THREE.Vector2, col: THREE.Color) => { skyColor(d.setFromSpherical(polar), col); };
       sky.update();
       this.ptSky = sky;
     }
@@ -726,9 +722,13 @@ export class Viewer3D {
     const tm = (this.terrain = this.ed.framing ? null : terrainModel(project));
     if (tm) this.buildTerrain(tm, gl, cx, cz, real ? Math.max(160, span * 8) : span * 3, real);
     if (real) {
-      if (!tm) this.group.add(grass(this.ren, cx, cz, gl - 0.03, Math.max(400, span * 20)));
-      const trees = project.entourage !== false ? treeSpots(b.x0, b.y0, b.x1, b.y1) : [];
-      trees.forEach((t, i) => this.group.add(tree(t.x, t.z, gl + (tm ? tm.at({ x: t.x, y: t.z }) : 0), t.h, i * 101 + 7)));
+      const clear = span * 1.5 + 12; // hasta aquí el terreno es plano; después, lomas suaves
+      if (!tm) this.group.add(grass(this.ren, cx, cz, gl - 0.03, Math.max(400, span * 20), clear));
+      if (project.entourage !== false) {
+        treeSpots(b.x0, b.y0, b.x1, b.y1).forEach((t, i) => this.group.add(tree(t.x, t.z, gl + (tm ? tm.at({ x: t.x, y: t.z }) : 0), t.h, i * 101 + 7)));
+        bushSpots(b.x0, b.y0, b.x1, b.y1).forEach((t, i) => this.group.add(bush(t.x, t.z, gl - 0.03 + (tm ? tm.at({ x: t.x, y: t.z }) : 0), t.s, i * 37 + 3)));
+        if (!tm) farTreeSpots(cx, cz, clear + 8).forEach((t, i) => this.group.add(tree(t.x, t.z, gl - 0.3 + hillHeight(t.x, t.z, cx, cz, clear), t.h, i * 53 + 11, 0.55)));
+      }
       this.scene.fog = new THREE.Fog(SKY.horizon, span * 3, span * 14);
     } else this.scene.fog = null;
     this.placeSun(cx, cz, span / 2 + (real ? 10 : 4), floor.position.y);
