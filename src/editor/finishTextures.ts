@@ -75,6 +75,15 @@ export function finishTile(f: Finish, ppm = 170): FinishTile {
     }
   }
 
+  // veta fina (vinilo y madera imitan el grano): trazos horizontales tenues
+  if (f.row && ["lap", "dutch", "shake"].includes(f.style)) {
+    for (let i = 0; i < W * H / 60; i++) {
+      const x = R() * W, y = R() * H;
+      g.fillStyle = R() < 0.5 ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.06)";
+      g.fillRect(x, y, 10 + R() * 40, 1);
+    }
+  }
+
   if (f.col) {
     const n = Math.round(tw / f.col), cw = W / n;
     for (let k = 0; k < n; k++) {
@@ -131,4 +140,33 @@ export function finishSwatch(f: Finish): string {
   g.fillStyle = g.createPattern(t.canvas, "repeat")!;
   g.fillRect(0, 0, S, S);
   return c.toDataURL();
+}
+
+const ncache = new Map<string, HTMLCanvasElement>();
+/**
+ * Mapa de normales del acabado a partir de su lienzo: lo claro sobresale y lo oscuro se hunde
+ * (el canto de cada tabla queda afuera, las juntas adentro), así la luz rasante marca el relieve.
+ */
+export function finishNormal(f: Finish, strength = 2.2): HTMLCanvasElement {
+  const hit = ncache.get(f.id);
+  if (hit) return hit;
+  const src = finishTile(f).canvas, W = src.width, H = src.height;
+  const d = src.getContext("2d")!.getImageData(0, 0, W, H).data, h = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) h[i] = (0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]) / 255;
+  // suaviza un poco para que el relieve no sea ruido de píxel
+  const b = new Float32Array(W * H), at = (x: number, y: number) => h[((y + H) % H) * W + ((x + W) % W)];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) b[y * W + x] = (at(x, y) * 4 + at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1)) / 8;
+  const bt = (x: number, y: number) => b[((y + H) % H) * W + ((x + W) % W)];
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d")!, img = g.createImageData(W, H), o = img.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = (bt(x + 1, y) - bt(x - 1, y)) * strength, dy = (bt(x, y + 1) - bt(x, y - 1)) * strength;
+    // el lienzo crece hacia abajo y la v de la textura hacia arriba: la pendiente en v cambia de signo
+    const nx = -dx, ny = dy, l = Math.hypot(nx, ny, 1), i = (y * W + x) * 4;
+    o[i] = (nx / l * 0.5 + 0.5) * 255; o[i + 1] = (ny / l * 0.5 + 0.5) * 255; o[i + 2] = (1 / l * 0.5 + 0.5) * 255; o[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  ncache.set(f.id, cv);
+  return cv;
 }

@@ -10,7 +10,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 export function traceScene(src: THREE.Scene): THREE.Scene {
   src.updateMatrixWorld(true);
   const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  const add = (m: THREE.Material, g: THREE.BufferGeometry) => {
+  // vidrio de verdad para el trazador: deja pasar la luz y refleja según el ángulo
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0xf4f8f8, transmission: 1, roughness: 0, metalness: 0, ior: 1.52, thickness: 0.006 });
+  const add = (m0: THREE.Material, g: THREE.BufferGeometry) => {
+    const m = m0.name === "glass" ? glass : m0;
     const l = parts.get(m);
     if (l) l.push(g); else parts.set(m, [g]);
   };
