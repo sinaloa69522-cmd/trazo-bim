@@ -246,18 +246,54 @@ function barkCanvas() {
   return cv;
 }
 
-let foliage: { leaf: THREE.MeshStandardMaterial[]; pine: THREE.MeshStandardMaterial; bush: THREE.MeshStandardMaterial; bark: THREE.MeshStandardMaterial } | null = null;
+/** Mata de pasto: briznas curvas que salen de abajo, fondo transparente. */
+function tuftCanvas() {
+  const N = 256, cv = document.createElement("canvas"), R = rng(41);
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d")!;
+  for (let i = 0; i < 170; i++) {
+    const x0 = N / 2 + (R() + R() - 1) * N * 0.4, h = N * (0.35 + R() * 0.6), lean = (R() - 0.5) * N * 0.35, w = 2 + R() * 2.5;
+    const tx = x0 + lean, ty = N - h, mx = x0 + lean * 0.3, my = N - h * 0.55;
+    const grad = g.createLinearGradient(0, N, 0, ty);
+    const hue = 72 + R() * 30, l = 24 + R() * 18;
+    grad.addColorStop(0, `hsl(${hue},${35 + R() * 20}%,${l * 0.8}%)`);
+    grad.addColorStop(1, `hsl(${hue - (R() < 0.15 ? 25 : 0)},${30 + R() * 25}%,${l + 10}%)`);
+    g.fillStyle = grad;
+    g.beginPath(); g.moveTo(x0 - w, N); g.quadraticCurveTo(mx - w * 0.5, my, tx, ty); g.quadraticCurveTo(mx + w * 0.5, my, x0 + w, N); g.closePath(); g.fill();
+  }
+  return cv;
+}
+
+/** Mantillo (corteza triturada) para las jardineras. */
+function mulchCanvas() {
+  const N = 256, cv = document.createElement("canvas"), R = rng(43);
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d")!;
+  g.fillStyle = "#3d2a1d"; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 2600; i++) {
+    g.save(); g.translate(R() * N, R() * N); g.rotate(R() * Math.PI);
+    g.fillStyle = `hsl(${18 + R() * 14},${30 + R() * 25}%,${12 + R() * 22}%)`;
+    g.fillRect(-3 - R() * 4, -1 - R(), 6 + R() * 8, 2 + R() * 2);
+    g.restore();
+  }
+  return cv;
+}
+
+let foliage: { leaf: THREE.MeshStandardMaterial[]; pine: THREE.MeshStandardMaterial; bush: THREE.MeshStandardMaterial; bark: THREE.MeshStandardMaterial; tuft: THREE.MeshStandardMaterial; mulch: THREE.MeshStandardMaterial } | null = null;
 function plantMats() {
   if (foliage) return foliage;
   const mk = (cv: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   const leafT = mk(foliageCanvas(false)), pineT = mk(foliageCanvas(true)), barkT = mk(barkCanvas());
   barkT.wrapS = barkT.wrapT = THREE.RepeatWrapping;
-  const leafMat = (color: number, t = leafT) => new THREE.MeshStandardMaterial({ map: t, color, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
+  const mulchT = mk(mulchCanvas()); mulchT.wrapS = mulchT.wrapT = THREE.RepeatWrapping;
+  const leafMat = (color: number, t = leafT) => new THREE.MeshStandardMaterial({ map: t, color, alphaTest: 0.5, roughness: 0.85, vertexColors: true });
   foliage = {
     leaf: [0xffffff, 0xe9f2c6, 0xd2dcb8, 0xf4e6b4].map((c) => leafMat(c)),
     pine: leafMat(0xd8e2d0, pineT),
     bush: leafMat(0xc4d4a8),
     bark: new THREE.MeshStandardMaterial({ map: barkT, roughness: 1 }),
+    tuft: new THREE.MeshStandardMaterial({ map: mk(tuftCanvas()), color: 0xc4cba8, alphaTest: 0.45, roughness: 0.95, vertexColors: true }),
+    mulch: new THREE.MeshStandardMaterial({ map: mulchT, roughness: 1 }),
   };
   return foliage;
 }
@@ -266,7 +302,9 @@ function plantMats() {
  * Tarjetas de follaje dentro de un elipsoide: cada una es un cuadro con un manojo de hojas,
  * orientado al azar. La normal apunta hacia fuera de la copa, así se ilumina como un volumen.
  */
-function cards(out: { pos: number[]; nor: number[]; uv: number[] }, R: () => number, c: THREE.Vector3, rx: number, ry: number, rz: number, n: number, size: number, droop = 0) {
+type Cards = { pos: number[]; nor: number[]; uv: number[]; col: number[] };
+const newCards = (): Cards => ({ pos: [], nor: [], uv: [], col: [] });
+function cards(out: Cards, R: () => number, c: THREE.Vector3, rx: number, ry: number, rz: number, n: number, size: number, droop = 0) {
   const e = new THREE.Euler(), q = new THREE.Quaternion(), v = new THREE.Vector3(), nn = new THREE.Vector3();
   const corners = [[-0.5, -0.5, 0, 0], [0.5, -0.5, 1, 0], [0.5, 0.5, 1, 1], [-0.5, -0.5, 0, 0], [0.5, 0.5, 1, 1], [-0.5, 0.5, 0, 1]];
   for (let i = 0; i < n; i++) {
@@ -276,18 +314,37 @@ function cards(out: { pos: number[]; nor: number[]; uv: number[] }, R: () => num
     e.set((R() - 0.5) * Math.PI - droop, R() * Math.PI * 2, (R() - 0.5) * Math.PI);
     q.setFromEuler(e);
     const s = size * (0.7 + R() * 0.6);
+    // cada manojo con su tono, y más oscuro hacia el interior de la copa (ahí llega menos luz)
+    const shadeIn = 0.55 + 0.45 * r, tone = (0.82 + R() * 0.36) * shadeIn, warm = (R() - 0.5) * 0.16;
     for (const [x, y, tu, tv] of corners) {
       v.set(x * s, y * s, 0).applyQuaternion(q).add(p);
       nn.set((v.x - c.x) / rx, (v.y - c.y) / ry + 0.35, (v.z - c.z) / rz).normalize();
-      out.pos.push(v.x, v.y, v.z); out.nor.push(nn.x, nn.y, nn.z); out.uv.push(tu, tv);
+      out.pos.push(v.x, v.y, v.z); out.nor.push(nn.x, nn.y, nn.z); out.uv.push(tu, tv); out.col.push(tone * (1 + warm), tone, tone * (1 - warm));
     }
   }
 }
-function cardGeo(o: { pos: number[]; nor: number[]; uv: number[] }) {
+/**
+ * Duplica cada triángulo con el orden invertido: así las dos caras de una tarjeta conservan la
+ * normal "hacia fuera" (con DoubleSide la cara de atrás la invierte y se ve negra).
+ */
+function twoFaced(o: Cards) {
+  const n = o.pos.length / 3;
+  for (let i = 0; i < n; i += 3) for (const k of [0, 2, 1]) {
+    const j = i + k;
+    o.pos.push(o.pos[j * 3], o.pos[j * 3 + 1], o.pos[j * 3 + 2]);
+    o.nor.push(o.nor[j * 3], o.nor[j * 3 + 1], o.nor[j * 3 + 2]);
+    o.uv.push(o.uv[j * 2], o.uv[j * 2 + 1]);
+    o.col.push(o.col[j * 3], o.col[j * 3 + 1], o.col[j * 3 + 2]);
+  }
+  return o;
+}
+function cardGeo(o: Cards) {
+  twoFaced(o);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(o.pos, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(o.nor, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(o.uv, 2));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(o.col, 3));
   return g;
 }
 
@@ -311,7 +368,7 @@ function woody(parts: THREE.BufferGeometry[]) {
 /** Árbol: frondoso de copa redonda o, uno de cada cuatro, pino; h: altura total. */
 export function tree(x: number, z: number, y: number, h: number, seed: number, detail = 1) {
   const R = rng(seed), g = new THREE.Group(), M = plantMats();
-  const pine = R() < 0.25, o = { pos: [] as number[], nor: [] as number[], uv: [] as number[] };
+  const pine = R() < 0.25, o = newCards();
   const O = new THREE.Vector3(0, 0, 0), wood: THREE.BufferGeometry[] = [];
   if (pine) {
     const H = h * 1.15, base = H * 0.12;
@@ -347,7 +404,7 @@ export function tree(x: number, z: number, y: number, h: number, seed: number, d
 
 /** Arbusto redondeado de radio s apoyado en (x, y, z). */
 export function bush(x: number, z: number, y: number, s: number, seed: number) {
-  const R = rng(seed), o = { pos: [] as number[], nor: [] as number[], uv: [] as number[] };
+  const R = rng(seed), o = newCards();
   cards(o, R, new THREE.Vector3(0, s * 0.62, 0), s, s * 0.68, s, 34, s * 0.75);
   const m = new THREE.Mesh(cardGeo(o), plantMats().bush);
   m.castShadow = m.receiveShadow = true;
@@ -391,4 +448,48 @@ export function farTreeSpots(cx: number, cz: number, r0: number) {
     out.push({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r, h: 7 + R() * 6 });
   }
   return out;
+}
+
+/** Jardineras de mantillo en las esquinas de la casa, bajo los arbustos. */
+export function bedSpots(x0: number, z0: number, x1: number, z1: number) {
+  return [[x0, z0, -1, -1], [x1, z0, 1, -1], [x0, z1, -1, 1], [x1, z1, 1, 1]].map(([cx, cz, sx, sz]) => ({ x: cx + sx * 0.25, z: cz + sz * 0.25, r: 1.35 }));
+}
+export function mulchBed(x: number, z: number, y: number, r: number) {
+  const g = new THREE.CircleGeometry(r, 28);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position as THREE.BufferAttribute, uv = g.attributes.uv as THREE.BufferAttribute;
+  for (let i = 1; i < p.count; i++) { const k = 0.88 + 0.12 * fbm(p.getX(i) * 1.7 + x, p.getZ(i) * 1.7 + z, 2) * 2; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 1.2, p.getZ(i) / 1.2);
+  const m = new THREE.Mesh(g, plantMats().mulch);
+  m.position.set(x, y, z);
+  m.receiveShadow = true;
+  return m;
+}
+
+/**
+ * Matas de pasto en 3D alrededor de la casa: tarjetas cruzadas con briznas, densas cerca y
+ * cada vez más ralas hasta `radius`. `skip` descarta puntos (banqueta, jardineras);
+ * `at` da la altura del suelo.
+ */
+export function grassTufts(cx: number, cz: number, radius: number, skip: (x: number, z: number) => boolean, at: (x: number, z: number) => number) {
+  const R = rng(61), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
+  const n = Math.round(radius * radius * 14);
+  for (let i = 0; i < n; i++) {
+    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * radius, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (R() > 1.15 - d / radius || skip(x, z)) continue; // menos matas en la orilla, se funden con la textura
+    const y = at(x, z), w = 0.28 + R() * 0.22, h = 0.12 + R() * 0.16, rot = R() * Math.PI;
+    const nz = fbm(x / 14 + 11, z / 14 + 5, 4), dry = smooth(0.55, 0.75, fbm(x / 31 + 2, z / 31 + 9, 3)), v = (0.78 + nz * 0.45) * (0.85 + R() * 0.3);
+    for (const r of [rot, rot + Math.PI / 2]) {
+      const dx = Math.cos(r) * w / 2, dz = Math.sin(r) * w / 2;
+      const q = [[x - dx, y - 0.02, z - dz, 0, 0], [x + dx, y - 0.02, z + dz, 1, 0], [x + dx, y + h, z + dz, 1, 1], [x - dx, y - 0.02, z - dz, 0, 0], [x + dx, y + h, z + dz, 1, 1], [x - dx, y + h, z - dz, 0, 1]];
+      for (const [px, py, pz, u, t] of q) {
+        pos.push(px, py, pz); nor.push(0, 1, 0); uv.push(u, t);
+        col.push(v * (1 + dry * 0.22), v * (1 + dry * 0.08), v * (1 - dry * 0.1));
+      }
+    }
+  }
+  const g = cardGeo({ pos, nor, uv, col });
+  const m = new THREE.Mesh(g, plantMats().tuft);
+  m.receiveShadow = true;
+  return m;
 }
