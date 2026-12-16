@@ -1490,5 +1490,12 @@
 "cumbrera horizontal": "horizontal ridge",
 "cumbrera vertical": "vertical ridge",
 "cae hacia {0}": "drains toward {0}",
-"({0})": "({0})"
+"({0})": "({0})",
+"Salir del render": "Exit render",
+"Preparando el render…": "Preparing render…",
+"Render fotorrealista · {0} pasadas (afinando)": "Photorealistic render · {0} passes (refining)",
+"Render fotorrealista · {0} pasada (afinando)": "Photorealistic render · {0} pass (refining)",
+"Render fotorrealista · {0} pasadas": "Photorealistic render · {0} passes",
+"No se pudo iniciar el render en este navegador.": "Rendering could not start in this browser.",
+"Render fotorrealista por trazado de rayos: luz del cielo y del sol, rebotes de luz, sombras suaves y reflejos reales. Se afina solo mientras no muevas la cámara": "Photorealistic path-traced render: sky and sun light, light bounces, soft shadows and true reflections. It refines on its own while the camera stays still"
 }

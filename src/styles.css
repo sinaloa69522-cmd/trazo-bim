@@ -585,3 +585,6 @@ dialog.docdlg[open]{display:flex}
 @media print{.sheet .sh-own{background:none}.sheet .shedit{display:none}.sheet .shl-sel,.sheet .shl-h,.sheet .shl-ghost,.sheet .shl-pt{display:none}}
 .sheet.editing .sheetside *,.sheet.editing .viewtitle *,.sheet.editing .pcover *,.sheet.editing .pgnotes *{cursor:text}
 .sheet.editing .sheetside td:hover,.sheet.editing .sheetside li:hover,.sheet.editing .cajetin div:hover,.sheet.editing .viewtitle span:hover,.sheet.editing h4:hover,.sheet.editing p:hover{background:rgba(47,111,237,.07)}
+.renderbar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:6px 8px 6px 12px;background:rgba(20,22,24,.78);color:#fff;border-radius:6px;font:12px 'IBM Plex Sans',system-ui,sans-serif;white-space:nowrap;z-index:3}
+.renderbar .btn{color:var(--ink,#1d2124)}
+@media print{.renderbar{display:none}}

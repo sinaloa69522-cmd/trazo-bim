@@ -3,15 +3,22 @@ import type { Editor } from "../editor/Editor";
 import { Viewer3D } from "../editor/Viewer3D";
 import { compass, dayOfYear, sunPosition, sunriseSunset } from "../core/sun";
 
-export interface View3DHandle { fit(): void; snapshot(width?: number): Blob | null; walk(): void }
+export interface View3DHandle { fit(): void; snapshot(width?: number): Blob | null; walk(): void; render(): void }
 
 export const View3D = forwardRef<View3DHandle, { ed: Editor; realistic: boolean; sun?: boolean; onCloseSun?: () => void }>(function View3D({ ed, realistic, sun, onCloseSun }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer3D | null>(null);
   const [failed, setFailed] = useState(false);
   const [walking, setWalking] = useState(false);
+  const [samples, setSamples] = useState<number | null>(null);
+  const toggleRender = () => {
+    const v = viewer.current;
+    if (!v) return;
+    if (v.isRendering() || samples !== null) v.stopRender();
+    else v.startRender().catch((e) => { console.error("render", e); v.stopRender(); ed.log("No se pudo iniciar el render en este navegador."); });
+  };
 
-  useImperativeHandle(ref, () => ({ fit: () => viewer.current?.fit(), snapshot: (w?: number) => viewer.current?.snapshot(w) ?? null, walk: () => viewer.current?.startWalk() }), []);
+  useImperativeHandle(ref, () => ({ fit: () => viewer.current?.fit(), snapshot: (w?: number) => viewer.current?.snapshot(w) ?? null, walk: () => viewer.current?.startWalk(), render: toggleRender }));
 
   useEffect(() => {
     try {
@@ -19,6 +26,7 @@ export const View3D = forwardRef<View3DHandle, { ed: Editor; realistic: boolean;
       viewer.current = new Viewer3D(host.current!, ed, bg);
       viewer.current.setRealistic(realistic);
       viewer.current.onWalk = setWalking;
+      viewer.current.onRender = setSamples;
     } catch {
       setFailed(true);
     }
@@ -30,6 +38,12 @@ export const View3D = forwardRef<View3DHandle, { ed: Editor; realistic: boolean;
     <div id="view3d" ref={host}>
       {sun && <SunPanel ed={ed} v={viewer.current} onClose={onCloseSun} />}
       {walking && <WalkPad v={viewer.current} />}
+      {samples !== null && (
+        <div className="renderbar" onPointerDown={(e) => e.stopPropagation()}>
+          <span>{samples === 0 ? "Preparando el render…" : `Render fotorrealista · ${samples} ${samples === 1 ? "pasada" : "pasadas"}${samples < 64 ? " (afinando)" : ""}`}</span>
+          <button className="btn" onClick={toggleRender}>Salir del render</button>
+        </div>
+      )}
       {failed && <div className="msg3d">Este navegador no pudo iniciar WebGL. La planta sigue funcionando.</div>}
     </div>
   );
